@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Callbreak - Card Game</title>
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/cards.css">
+  <link rel="stylesheet" href="styles/animations.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
+</head>
+<body>
+  <a href="#main-menu" class="skip-link">Skip to main content</a>
+  <div id="app">
+    <!-- Main Menu -->
+    <div id="main-menu" class="page active">
+      <div class="menu-container">
+        <header class="menu-header">
+          <h1>♠ Callbreak</h1>
+          <p class="subtitle">Lakdi • Call Bridge</p>
+        </header>
+
+        <div class="menu-buttons">
+          <button class="btn btn-primary btn-large" id="btn-local-game">
+            <span class="btn-icon">🎮</span>
+            Local Game
+          </button>
+          <button class="btn btn-secondary btn-large" id="btn-online-game">
+            <span class="btn-icon">🌐</span>
+            Online Multiplayer
+          </button>
+          <button class="btn btn-secondary btn-large" id="btn-settings">
+            <span class="btn-icon">⚙️</span>
+            Settings
+          </button>
+          <button class="btn btn-secondary btn-large" id="btn-rules">
+            <span class="btn-icon">📖</span>
+            Rules
+          </button>
+          <button class="btn btn-secondary btn-large" id="btn-stats">
+            <span class="btn-icon">📊</span>
+            Statistics
+          </button>
+        </div>
+
+        <footer class="menu-footer">
+          <p>v1.0.0 | <a href="#" id="link-github">GitHub</a></p>
+        </footer>
+      </div>
+    </div>
+
+    <!-- Game Screen -->
+    <div id="game-screen" class="page">
+      <header class="game-header">
+        <button class="btn-icon" id="btn-menu" title="Menu">☰</button>
+        <div class="game-title">Callbreak</div>
+        <div class="game-controls">
+          <button class="btn-icon" id="btn-chat" title="Chat">💬</button>
+          <button class="btn-icon" id="btn-scoreboard" title="Scores">📊</button>
+          <button class="btn-icon" id="btn-settings-game" title="Settings">⚙️</button>
+        </div>
+      </header>
+
+      <main class="game-main">
+        <div id="game-board"></div>
+      </main>
+
+      <footer class="game-footer">
+        <div id="bidding-ui-container"></div>
+      </footer>
+    </div>
+
+    <!-- Online Lobby -->
+    <div id="online-lobby" class="page">
+      <header class="menu-header">
+        <button class="btn-icon" id="btn-back-lobby" title="Back">←</button>
+        <h2>Online Lobby</h2>
+      </header>
+      <div class="lobby-content">
+        <div class="lobby-section">
+          <h3>Create Game</h3>
+          <div class="setting-row">
+            <label for="room-name">Room Name</label>
+            <input type="text" id="room-name" placeholder="My Game" maxlength="20">
+          </div>
+          <div class="setting-row">
+            <label for="room-max-players">Max Players</label>
+            <select id="room-max-players">
+              <option value="4">4</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="btn-create-room">Create Room</button>
+        </div>
+
+        <div class="lobby-section">
+          <h3>Join Game</h3>
+          <div class="setting-row">
+            <label for="join-room-code">Room Code</label>
+            <input type="text" id="join-room-code" placeholder="ABC123" maxlength="6" style="text-transform:uppercase;">
+          </div>
+          <button class="btn btn-primary" id="btn-join-room">Join Room</button>
+        </div>
+
+        <div class="lobby-section">
+          <h3>Available Rooms</h3>
+          <div id="room-list" class="room-list"></div>
+          <button class="btn btn-secondary" id="btn-refresh-rooms">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Room Screen -->
+    <div id="room-screen" class="page">
+      <header class="menu-header">
+        <button class="btn-icon" id="btn-leave-room" title="Leave">←</button>
+        <h2 id="room-title">Room</h2>
+        <span id="room-code" class="room-code"></span>
+      </header>
+      <div class="room-content">
+        <div class="room-players" id="room-players"></div>
+        <div class="room-actions">
+          <button class="btn btn-primary btn-large" id="btn-start-game" style="display:none;">Start Game</button>
+          <button class="btn btn-secondary" id="btn-ready">Ready</button>
+          <button class="btn btn-secondary" id="btn-copy-code">Copy Code</button>
+        </div>
+        <div class="room-chat" id="room-chat"></div>
+      </div>
+    </div>
+
+    <!-- Modals (will be populated by JS) -->
+    <div id="modal-settings"></div>
+    <div id="modal-rules"></div>
+    <div id="modal-chat"></div>
+    <div id="modal-scoreboard"></div>
+    <div id="modal-stats">
+      <div class="stats-header">
+        <h3>Statistics</h3>
+        <button class="btn-icon" id="btn-close-stats" title="Close">×</button>
+      </div>
+      <div class="stats-content">
+        <div class="stat-row">
+          <span class="stat-label">Games Played</span>
+          <span class="stat-value" id="stat-games-played">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Games Won</span>
+          <span class="stat-value" id="stat-games-won">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Win Rate</span>
+          <span class="stat-value" id="stat-win-rate">0%</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Total Rounds</span>
+          <span class="stat-value" id="stat-total-rounds">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Total Tricks Won</span>
+          <span class="stat-value" id="stat-total-tricks">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Avg Tricks/Round</span>
+          <span class="stat-value" id="stat-avg-tricks">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Nil Attempts</span>
+          <span class="stat-value" id="stat-nil-attempts">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Nil Success Rate</span>
+          <span class="stat-value" id="stat-nil-success">0%</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Best Score</span>
+          <span class="stat-value" id="stat-best-score">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Win Streak</span>
+          <span class="stat-value" id="stat-win-streak">0</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+Create Callbreak Card Game
+
+Objective:
+Develop a digital implementation of the Callbreak card game (also known as Lakdi or Call Bridge), a 4-player trick-taking game popular in South Asia.
+
+Game Rules Summary:
+
+Deck: Standard 52-card deck, no jokers.
+Players: 4 players in two fixed partnerships (teams sit opposite each other).
+Card Rankings:
+Trump Suit: Spades (♠) is always the permanent trump suit.
+Non-Trump Suits (Hearts, Diamonds, Clubs): Ace (high) to 2 (low).
+Trump Suit (Spades): Ace (high) to 2 (low) – but all spades outrank all cards of other suits.
+Gameplay:
+Each player is dealt 13 cards (entire deck).
+Bidding Phase: Each player predicts how many tricks they will win (0 to 13). Total bids by each partnership must not equal 13 (if it does, last bidder must change bid).
+Trick-Taking: First trick led by player to dealer's left. Players must follow suit if possible; if not, they may play any card (including trump). Highest card of led suit wins unless a trump is played – then highest trump wins. Winner leads next trick.
+Scoring: Each trick won = 1 point.
+Bid Evaluation: If a player/partnership meets or exceeds bid → score = bid + (overtricks × 0.1). If bid is not met → penalty = negative bid value (e.g., bid 4 but win only 3 → score = -4). Partnership scores are combined.
+Winning: Play multiple rounds until a partnership reaches a target score (e.g., 51 points).
+Technical Requirements:
+
+Platform: Web-based (HTML5, CSS, JavaScript) using Canvas or DOM for rendering.
+Multiplayer: Support both:
+Local single-device play (4 humans vs AI).
+Online multiplayer (with matchmaking and game rooms).
+AI Opponents: Implement 3 difficulty levels (Easy, Medium, Hard) with rule-based + heuristic decision-making for bidding and card play.
+UI/UX Features:
+Clean, responsive table view showing all players' positions (top, right, bottom, left).
+Clear card visuals with drag-and-drop or click-to-play.
+Bidding interface with numeric input or buttons.
+Trick animation and card collection area.
+Scoreboard showing current and cumulative scores.
+Game rules accessible in-game.
+Turn indicators and timers (optional).
+Game Flow:
+Lobby screen → Create/Join game → Deal → Bidding → Trick-taking → End round → Score update → Next deal or game end.
+Additional Features:
+Chat system.
+Player statistics (win rate, avg. bid accuracy).
+Sound effects (card deals, tricks, win/loss sounds).
+Settings for animations speed, card designs, and scoring target.
+Undo/Redo for single-player mode.
+Code Guidelines:
+
+Use modular, object-oriented design.
+Separate game logic, UI, and networking.
+Comment complex logic (especially trick evaluation and scoring).
+Test thoroughly for edge cases (exact bid 13 total, invalid bids, etc.).
+Optional Enhancements:
+
+Tournaments with multiple rounds.
+Custom rules variations (e.g., different trump selection, alternative scoring).
+Replay system.
+Deliverables:
+
+Fully playable game with all core rules.
+Clean, intuitive UI suitable for mobile and desktop.
+Documentation explaining rules and controls.

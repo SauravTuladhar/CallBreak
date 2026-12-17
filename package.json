@@ -1,0 +1,20 @@
+{
+  "name": "callbreak-card-game",
+  "version": "1.0.0",
+  "description": "Callbreak - A trick-taking card game for 4 players",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "npx serve src -l 8080",
+    "dev": "npx serve src -l 8080",
+    "build": "echo 'Static site - no build needed'"
+  },
+  "keywords": ["card-game", "callbreak", "multiplayer", "web-game"],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "serve": "^14.2.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+node_modules.bak/
+
+# Build outputs (not needed for static site, but included for completeness)
+dist/
+build/
+
+# Local development
+.env
+.env.local
+.env.*.local
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Test outputs
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Cache
+.cache/
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+
+# Vercel
+.vercel
+
+# Misc
+*.tmp
+*.temp

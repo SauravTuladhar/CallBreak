@@ -1,0 +1,19 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://localhost:20128",
+    "ANTHROPIC_AUTH_TOKEN": "sk-c7ed312540ae5c32-6c7c2c-26970b88",
+    "ANTHROPIC_MODEL": "AIFree",
+    "ANTHROPIC_SMALL_FAST_MODEL": "FreeAI",
+    "DISABLE_AUTOUPDATER": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Run shell command",
+      "Create src directory for game",
+      "Launch a new agent",
+      "A tool for editing files",
+      "Create project directory structure"
+    ]
+  }
+}
