@@ -9,6 +9,8 @@ export class Scoreboard extends EventEmitter {
     super();
     this.container = container;
     this.gameState = gameState;
+    this._timeouts = new Set();
+    this._eventListeners = new Map();
     this._createUI();
     this._bindEvents();
   }
@@ -18,12 +20,12 @@ export class Scoreboard extends EventEmitter {
       <div class="scoreboard" role="dialog" aria-labelledby="scoreboard-title" aria-modal="true">
         <div class="scoreboard-header">
           <h3 id="scoreboard-title">Scores</h3>
-          <button class="btn-icon" id="btn-close-scoreboard" title="Close" aria-label="Close scoreboard">×</button>
+          <button class="btn-icon" id="btn-close-scoreboard" title="Close" aria-label="Close scoreboard">x</button>
         </div>
 
         <div class="scoreboard-summary">
           <div class="player-summary player-0">
-            <div class="player-icon" aria-hidden="true">👤</div>
+            <div class="player-icon" aria-hidden="true">[USER]</div>
             <div class="player-info">
               <span class="player-name">You</span>
               <span class="player-score" id="player0-total">0</span>
@@ -37,11 +39,11 @@ export class Scoreboard extends EventEmitter {
               <span class="player-name">East</span>
               <span class="player-score" id="player1-total">0</span>
             </div>
-            <div class="player-icon" aria-hidden="true">🤖</div>
+            <div class="player-icon" aria-hidden="true">?</div>
           </div>
 
           <div class="player-summary player-2">
-            <div class="player-icon" aria-hidden="true">🤖</div>
+            <div class="player-icon" aria-hidden="true">?</div>
             <div class="player-info">
               <span class="player-name">Opponent (Top)</span>
               <span class="player-score" id="player2-total">0</span>
@@ -55,7 +57,7 @@ export class Scoreboard extends EventEmitter {
               <span class="player-name">West</span>
               <span class="player-score" id="player3-total">0</span>
             </div>
-            <div class="player-icon" aria-hidden="true">🤖</div>
+            <div class="player-icon" aria-hidden="true">?</div>
           </div>
         </div>
 
@@ -185,9 +187,18 @@ export class Scoreboard extends EventEmitter {
 
   _bindEvents() {
     this.elements.btnSetTarget.addEventListener('click', () => this._setTarget());
+    this._eventListeners.set('set-target', () => this._setTarget());
+
     this.elements.btnClose.addEventListener('click', () => this.hide());
+    this._eventListeners.set('close', () => this.hide());
+
     this.elements.btnClearHistory.addEventListener('click', () => this._clearHistory());
+    this._eventListeners.set('clear-history', () => this._clearHistory());
+
     this.elements.targetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this._setTarget();
+    });
+    this._eventListeners.set('target-input-keydown', (e) => {
       if (e.key === 'Enter') this._setTarget();
     });
   }
@@ -267,7 +278,7 @@ export class Scoreboard extends EventEmitter {
     // Show lead for top players (if not tied)
     if (leaders.length === 1) {
       const leader = leaders[0];
-      this.elements.playerLeads[leader].textContent = '👑 Leading';
+      this.elements.playerLeads[leader].textContent = '[CROWN] Leading';
       this.elements.playerLeads[leader].className = 'player-lead leading';
     }
   }
@@ -283,7 +294,7 @@ export class Scoreboard extends EventEmitter {
     const cumScores = scores.cumulativeScores || [0, 0, 0, 0];
 
     div.innerHTML = `
-      <span class="round-num">${isFinal ? '🏁 Final' : `Round ${roundNum}`}</span>
+      <span class="round-num">${isFinal ? '? Final' : `Round ${roundNum}`}</span>
       <span class="round-scores">
         <span class="player-0">${playerScores[0] > 0 ? '+' : ''}${playerScores[0].toFixed(1)}</span>
         <span class="player-1">${playerScores[1] > 0 ? '+' : ''}${playerScores[1].toFixed(1)}</span>
@@ -322,7 +333,19 @@ export class Scoreboard extends EventEmitter {
   toggle() { this.elements.root.style.display === 'none' ? this.show() : this.hide(); }
 
   destroy() {
-    this.gameState.removeAllListeners();
+    // Clear all tracked timeouts
+    this._timeouts.forEach(timer => clearTimeout(timer));
+    this._timeouts.clear();
+
+    // Remove all tracked event listeners
+    this._eventListeners.forEach((handler, event) => {
+      this.container.removeEventListener(event, handler);
+    });
+    this._eventListeners.clear();
+
+    if (this.gameState) {
+      this.gameState.removeAllListeners();
+    }
     this.container.innerHTML = '';
   }
 }

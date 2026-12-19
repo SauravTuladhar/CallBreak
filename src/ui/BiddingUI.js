@@ -9,6 +9,8 @@ export class BiddingUI extends EventEmitter {
     super();
     this.container = container;
     this.gameState = gameState;
+    this._timeouts = new Set();
+    this._eventListeners = new Map();
     this._createUI();
     this._bindEvents();
   }
@@ -18,11 +20,11 @@ export class BiddingUI extends EventEmitter {
       <div class="bidding-ui" style="display:none;" role="dialog" aria-labelledby="bidding-title" aria-modal="true">
         <div class="bidding-header">
           <h3 id="bidding-title">Place Your Bid</h3>
-          <p class="bidding-hint">Predict how many tricks you'll win (0–13)</p>
+          <p class="bidding-hint">Predict how many tricks you'll win (0-13)</p>
         </div>
 
         <div class="bidding-input-group">
-          <label for="bid-input" class="visually-hidden">Your bid (0–13)</label>
+          <label for="bid-input" class="visually-hidden">Your bid (0-13)</label>
           <input type="number" id="bid-input" min="0" max="13" value="1" aria-describedby="valid-range" />
           <div class="bid-slider-container">
             <input type="range" id="bid-slider" min="0" max="13" value="1" aria-hidden="true">
@@ -36,7 +38,7 @@ export class BiddingUI extends EventEmitter {
         <div class="bidding-actions">
           <button class="btn btn-primary btn-lg" id="btn-confirm-bid">
             <span class="btn-text">Confirm Bid</span>
-            <span class="btn-loading" aria-hidden="true">⟳</span>
+            <span class="btn-loading" aria-hidden="true">R</span>
           </button>
           <button class="btn btn-secondary btn-lg" id="btn-cancel-bid">Cancel</button>
         </div>
@@ -59,15 +61,19 @@ export class BiddingUI extends EventEmitter {
 
   _bindEvents() {
     // Sync input and slider
-    this.elements.input.addEventListener('input', () => {
+    const syncInputSlider = () => {
       this.elements.slider.value = this.elements.input.value;
       this._updateButtons();
-    });
+    };
+    this.elements.input.addEventListener('input', syncInputSlider);
+    this._eventListeners.set('input', syncInputSlider);
 
-    this.elements.slider.addEventListener('input', () => {
+    const syncSliderInput = () => {
       this.elements.input.value = this.elements.slider.value;
       this._updateButtons();
-    });
+    };
+    this.elements.slider.addEventListener('input', syncSliderInput);
+    this._eventListeners.set('input-slider', syncSliderInput);
 
     this.elements.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this._confirmBid();
@@ -137,7 +143,7 @@ export class BiddingUI extends EventEmitter {
       if (min === max) {
         this.elements.validRange.innerHTML = `<span class="valid-range">Only valid bid: <strong>${min}</strong></span>`;
       } else {
-        this.elements.validRange.innerHTML = `<span class="valid-range">Valid bids: <strong>${min}–${max}</strong></span>`;
+        this.elements.validRange.innerHTML = `<span class="valid-range">Valid bids: <strong>${min}-${max}</strong></span>`;
       }
     } else {
       this.elements.validRange.innerHTML = '<span class="valid-range error">No valid bids!</span>';
@@ -194,9 +200,9 @@ export class BiddingUI extends EventEmitter {
     let tips = [];
 
     if (spadesCount >= 4) {
-      tips.push(`You have ${spadesCount} Spades — consider bidding ${Math.min(spadesCount + 1, 13)}`);
+      tips.push(`You have ${spadesCount} Spades - consider bidding ${Math.min(spadesCount + 1, 13)}`);
     } else if (spadesCount <= 1) {
-      tips.push(`Only ${spadesCount} Spade${spadesCount !== 1 ? 's' : ''} — bid cautiously (0–2)`);
+      tips.push(`Only ${spadesCount} Spade${spadesCount !== 1 ? 's' : ''} - bid cautiously (0-2)`);
     }
 
     if (highSpades >= 2) {
@@ -209,7 +215,7 @@ export class BiddingUI extends EventEmitter {
 
     // Show only first 2 tips
     this.elements.tips.innerHTML = tips.slice(0, 2).map(tip =>
-      `<span class="bid-tip"><span class="tip-icon">💡</span>${tip}</span>`
+      `<span class="bid-tip"><span class="tip-icon">[TIP]</span>${tip}</span>`
     ).join('');
   }
 
@@ -227,6 +233,16 @@ export class BiddingUI extends EventEmitter {
   }
 
   destroy() {
+    // Clear all tracked timeouts
+    this._timeouts.forEach(timer => clearTimeout(timer));
+    this._timeouts.clear();
+
+    // Remove all tracked event listeners
+    this._eventListeners.forEach((handler, event) => {
+      this.container.removeEventListener(event, handler);
+    });
+    this._eventListeners.clear();
+
     this.gameState.off('biddingStart', this._onBiddingStart);
     this.gameState.off('bidPlaced', this._onBidPlaced);
     this.gameState.off('turnChange', this._onTurnChange);

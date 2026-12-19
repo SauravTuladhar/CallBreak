@@ -18,7 +18,7 @@ export class ChatUI extends EventEmitter {
       <div class="chat-ui" style="display:none;">
         <div class="chat-header">
           <h3>Chat</h3>
-          <button class="btn-icon" id="btn-close-chat" title="Close">×</button>
+          <button class="btn-icon" id="btn-close-chat" title="Close">x</button>
         </div>
         <div class="chat-messages" id="chat-messages"></div>
         <div class="chat-input-area">

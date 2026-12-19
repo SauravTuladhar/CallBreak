@@ -13,6 +13,7 @@ import { ChatUI } from './ui/ChatUI.js';
 import { AIPlayer, createAI } from './core/AI.js';
 import { Storage } from './utils/Storage.js';
 import { soundManager } from './utils/SoundManager.js';
+import { MultiplayerManager, LocalMultiplayerManager } from './core/Multiplayer.js';
 
 // ========== Game Application Class ==========
 class CallbreakApp {
@@ -27,6 +28,11 @@ class CallbreakApp {
     this.aiPlayers = {};
     this.isOnlineGame = false;
     this.currentPage = 'main-menu';
+    this.multiplayer = null;
+
+    // Track event listeners and timeouts for cleanup
+    this._eventListeners = new Map();
+    this._timeouts = new Set();
 
     this._init();
   }
@@ -40,6 +46,10 @@ class CallbreakApp {
 
     // Apply theme
     this._applyTheme(settings.theme);
+
+    // Initialize multiplayer
+    this.multiplayer = new MultiplayerManager();
+    this._bindMultiplayerEvents();
 
     // Create UI components
     this._createUI();
@@ -89,6 +99,26 @@ class CallbreakApp {
     console.log('CallbreakApp: _createUI() done');
   }
 
+  _bindMultiplayerEvents() {
+    this.multiplayer.on('roomCreated', (data) => this._onRoomCreated(data));
+    this.multiplayer.on('roomJoined', (data) => this._onRoomJoined(data));
+    this.multiplayer.on('playerJoined', (data) => this._onPlayerJoined(data));
+    this.multiplayer.on('playerLeft', (data) => this._onPlayerLeft(data));
+    this.multiplayer.on('playerReady', (data) => this._onPlayerReady(data));
+    this.multiplayer.on('playerNotReady', (data) => this._onPlayerNotReady(data));
+    this.multiplayer.on('gameStarted', (data) => this._onOnlineGameStarted(data));
+    this.multiplayer.on('gameStateUpdate', (data) => this._onOnlineGameStateUpdate(data));
+    this.multiplayer.on('bidPlaced', (data) => this._onOnlineBidPlaced(data));
+    this.multiplayer.on('cardPlayed', (data) => this._onOnlineCardPlayed(data));
+    this.multiplayer.on('turnChange', (data) => this._onOnlineTurnChange(data));
+    this.multiplayer.on('trickComplete', (data) => this._onOnlineTrickComplete(data));
+    this.multiplayer.on('roundEnd', (data) => this._onOnlineRoundEnd(data));
+    this.multiplayer.on('gameOver', (data) => this._onOnlineGameOver(data));
+    this.multiplayer.on('chatMessage', (data) => this._onChatMessage(data));
+    this.multiplayer.on('error', (data) => this._onMultiplayerError(data));
+    this.multiplayer.on('roomList', (rooms) => this._onRoomList(rooms));
+  }
+
   _bindGlobalEvents() {
     console.log('CallbreakApp: _bindGlobalEvents() called');
 
@@ -106,6 +136,13 @@ class CallbreakApp {
     btnSettings?.addEventListener('click', () => this.settingsPanel.show());
     btnRules?.addEventListener('click', () => this.rulesModal.show());
     btnStats?.addEventListener('click', () => this._showStats());
+
+    // Connect to multiplayer when entering lobby
+    document.getElementById('online-lobby')?.addEventListener('transitionend', () => {
+      if (this.currentPage === 'online-lobby' && this.multiplayer) {
+        this.multiplayer.connect().catch(err => console.error('Multiplayer connect failed:', err));
+      }
+    });
 
     // Game Screen Controls
     document.getElementById('btn-menu')?.addEventListener('click', () => this._showPauseMenu());
@@ -130,9 +167,14 @@ class CallbreakApp {
 
     // Room Screen
     document.getElementById('btn-leave-room')?.addEventListener('click', () => this._leaveRoom());
-    document.getElementById('btn-start-game')?.addEventListener('click', () => this._startOnlineGame());
-    document.getElementById('btn-ready')?.addEventListener('click', () => this._toggleReady());
+    document.getElementById('btn-start-game')?.addEventListener('click', () => this.multiplayer?.startGame());
+    document.getElementById('btn-ready')?.addEventListener('click', () => this.multiplayer?.setReady(true));
     document.getElementById('btn-copy-code')?.addEventListener('click', () => this._copyRoomCode());
+
+    // Online Lobby
+    document.getElementById('btn-create-room')?.addEventListener('click', () => this._createRoom());
+    document.getElementById('btn-join-room')?.addEventListener('click', () => this._joinRoom());
+    document.getElementById('btn-refresh-rooms')?.addEventListener('click', () => this.multiplayer?.requestRoomList());
 
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => this._handleKeydown(e));
@@ -198,23 +240,30 @@ class CallbreakApp {
       if (!this.gameState || this.gameState.isSinglePlayer === false) return;
 
       const currentPlayer = this.gameState.currentPlayer;
-      console.log(`[AI Turn Check] Phase: ${this.gameState.phase}, Current Player: ${currentPlayer}, Is AI: ${currentPlayer !== 0 && !!this.aiPlayers[currentPlayer]}`);
       if (currentPlayer !== 0 && this.aiPlayers[currentPlayer]) {
         // AI's turn
-        console.log(`[AI Turn] Player ${currentPlayer} making move in phase ${this.gameState.phase}`);
-        setTimeout(() => this._makeAIMove(currentPlayer), 500 + Math.random() * 500);
+        this._makeAIMove(currentPlayer);
       }
     };
 
-    // Check on turn changes
-    this.gameState.on('turnChange', checkAITurn);
-    this.gameState.on('biddingStart', checkAITurn);
-    this.gameState.on('bidPlaced', checkAITurn);
-    this.gameState.on('playStart', checkAITurn);
-    this.gameState.on('trickComplete', checkAITurn);
+    // Check on turn changes - use once listeners to avoid duplicates
+    this.gameState.once('turnChange', checkAITurn);
+    this.gameState.once('biddingStart', checkAITurn);
+    this.gameState.once('bidPlaced', checkAITurn);
+    this.gameState.once('playStart', checkAITurn);
+    this.gameState.once('trickComplete', checkAITurn);
 
     // Initial check
     checkAITurn();
+
+    // Track listeners for cleanup
+    this._eventListeners.set('ai-turn-check', () => {
+      this.gameState.off('turnChange', checkAITurn);
+      this.gameState.off('biddingStart', checkAITurn);
+      this.gameState.off('bidPlaced', checkAITurn);
+      this.gameState.off('playStart', checkAITurn);
+      this.gameState.off('trickComplete', checkAITurn);
+    });
   }
 
   async _makeAIMove(playerIndex) {
@@ -308,11 +357,112 @@ class CallbreakApp {
   }
 
   _cleanupGame() {
-    if (this.gameState) {
-      this.gameState.removeAllListeners();
-      this.gameState = null;
-    }
+    // Clean up all event listeners
+    this._cleanupListeners();
+
+    // Clear all timeouts
+    this._cleanupTimeouts();
+
     this.aiPlayers = {};
+    // Clean up UI component references
+    this.gameBoard = null;
+    this.biddingUI = null;
+    this.scoreboard = null;
+    this.settingsPanel = null;
+  }
+
+  _cleanupListeners() {
+    this._eventListeners.forEach((handler, event) => {
+      // Remove various event targets based on event name
+      if (event.includes('ai-turn')) {
+        if (this.gameState) {
+          this.gameState.off('turnChange', handler);
+          this.gameState.off('biddingStart', handler);
+          this.gameState.off('bidPlaced', handler);
+          this.gameState.off('playStart', handler);
+          this.gameState.off('trickComplete', handler);
+        }
+      } else if (event.includes('settings')) {
+        if (this.settingsPanel) {
+          this.settingsPanel.container.removeEventListener(event, handler);
+        }
+      } else if (event.includes('gameboard')) {
+        if (this.gameBoard && this.gameBoard.container) {
+          this.gameBoard.container.removeEventListener(event, handler);
+        }
+      } else if (event.includes('biddingui')) {
+        if (this.biddingUI && this.biddingUI.container) {
+          this.biddingUI.container.removeEventListener(event, handler);
+        }
+      } else if (event.includes('scoreboard')) {
+        if (this.scoreboard && this.scoreboard.container) {
+          this.scoreboard.container.removeEventListener(event, handler);
+        }
+      } else if (event.includes('keydown')) {
+        document.removeEventListener('keydown', handler);
+      }
+    });
+    this._eventListeners.clear();
+  }
+
+  _cleanupTimeouts() {
+    this._timeouts.forEach(timer => clearTimeout(timer));
+    this._timeouts.clear();
+  }
+
+  _showTour() {
+    const steps = [
+      { title: 'Welcome to Callbreak!', message: 'Tap to start your first game.' },
+      { title: 'Drag Cards', message: 'Drag cards to arrange your hand.' },
+      { title: 'Set Target', message: 'Click the target area to set your goal.' },
+      { title: 'Start Playing', message: 'Tap the start button to begin.' },
+    ];
+    let current = 0;
+    const overlay = document.createElement('div');
+    overlay.id = 'tour-overlay';
+    overlay.style.position = 'fixed';
+    overlay.style.top = '0';
+    overlay.style.left = '0';
+    overlay.style.width = '100%';
+    overlay.style.height = '100%';
+    overlay.style.backgroundColor = 'rgba(0,0,0,0.8)';
+    overlay.style.display = 'flex';
+    overlay.style.alignItems = 'center';
+    overlay.style.justifyContent = 'center';
+    overlay.style.zIndex = 9999;
+    overlay.style.color = 'white';
+    overlay.style.fontSize = '1.5rem';
+    overlay.style.textAlign = 'center';
+    document.body.appendChild(overlay);
+
+    const content = document.createElement('div');
+    content.style.backgroundColor = 'white';
+    content.style.padding = '2rem';
+    content.style.borderRadius = '8px';
+    content.style.maxWidth = '400px';
+    content.style.marginTop = '2rem';
+    content.innerHTML = `<h3>${steps[current].title}</h3><p>${steps[current].message}</p>`;
+    overlay.appendChild(content);
+
+    const btnNext = document.createElement('button');
+    btnNext.textContent = 'Next';
+    btnNext.style.marginTop = '1rem';
+    btnNext.style.padding = '0.5rem 1rem';
+    btnNext.style.backgroundColor = '#007bff';
+    btnNext.style.color = 'white';
+    btnNext.style.border = 'none';
+    btnNext.style.borderRadius = '4px';
+    btnNext.onclick = () => {
+      current++;
+      if (current < steps.length) {
+        content.innerHTML = `<h3>${steps[current].title}</h3><p>${steps[current].message}</p>`;
+      } else {
+        overlay.remove();
+        localStorage.setItem('tourCompleted', 'true');
+      }
+    };
+    overlay.appendChild(btnNext);
+    document.body.appendChild(overlay);
   }
 
   _showResumePrompt(savedState) {
@@ -489,46 +639,180 @@ class CallbreakApp {
     modal.querySelector('#stat-win-streak').textContent = stats.winStreak;
   }
 
-  // ========== Online Features (Placeholders) ==========
+  // ========== Online Features ==========
 
   _createRoom() {
     const roomName = document.getElementById('room-name').value || 'My Game';
-    alert(`Room "${roomName}" created! (Online multiplayer not yet implemented)`);
+    const playerName = this.settingsPanel.getSettings().playerName || 'Player';
+    this.multiplayer.createRoom(roomName, playerName);
   }
 
   _joinRoom() {
     const roomCode = document.getElementById('join-room-code').value.toUpperCase();
     if (roomCode.length === 6) {
-      alert(`Joining room "${roomCode}"... (Online multiplayer not yet implemented)`);
+      const playerName = this.settingsPanel.getSettings().playerName || 'Player';
+      this.multiplayer.joinRoom(roomCode, playerName);
     } else {
       alert('Please enter a valid 6-character room code.');
     }
   }
 
-  _refreshRooms() {
+  _onRoomList(rooms) {
     const roomList = document.getElementById('room-list');
-    roomList.innerHTML = '<p class="text-muted">No rooms available (offline demo)</p>';
+    if (rooms.length === 0) {
+      roomList.innerHTML = '<p class="text-muted">No rooms available</p>';
+      return;
+    }
+    roomList.innerHTML = rooms.map(room => `
+      <div class="room-item">
+        <span>Room ${room.id}</span>
+        <span>${room.playerCount}/${room.maxPlayers} players</span>
+        <button class="btn btn-small" onclick="window.callbreakApp.multiplayer.joinRoom('${room.id}', '${this.settingsPanel.getSettings().playerName || 'Player'}')">Join</button>
+      </div>
+    `).join('');
+  }
+
+  _onRoomCreated(data) {
+    this.isOnlineGame = true;
+    this._showPage('room-screen');
+    document.getElementById('room-title').textContent = 'Room';
+    document.getElementById('room-code').textContent = data.roomId;
+    this._updateRoomPlayers(data.players);
+    document.getElementById('btn-start-game').style.display = 'inline-block';
+  }
+
+  _onRoomJoined(data) {
+    this.isOnlineGame = true;
+    this._showPage('room-screen');
+    document.getElementById('room-title').textContent = 'Room';
+    document.getElementById('room-code').textContent = data.roomId;
+    this._updateRoomPlayers(data.players);
+    document.getElementById('btn-start-game').style.display = data.isHost ? 'inline-block' : 'none';
+  }
+
+  _onPlayerJoined(data) {
+    this._updateRoomPlayers(data.players);
+  }
+
+  _onPlayerLeft(data) {
+    this._updateRoomPlayers(data.players);
+  }
+
+  _updateRoomPlayers(players) {
+    const container = document.getElementById('room-players');
+    if (!container) return;
+    container.innerHTML = players.map(p => `
+      <div class="room-player ${p.ready ? 'ready' : ''} ${p.isHost ? 'host' : ''}">
+        <span class="player-name">${p.name} ${p.isHost ? '[CROWN]' : ''}</span>
+        <span class="player-status">${p.ready ? '[CHECK] Ready' : 'Waiting...'}</span>
+      </div>
+    `).join('');
+  }
+
+  _onPlayerReady(data) {
+    const container = document.getElementById('room-players');
+    if (!container) return;
+    const playerEl = container.querySelector(`.room-player[data-id="${data.playerId}"]`);
+    if (playerEl) {
+      playerEl.classList.add('ready');
+      playerEl.querySelector('.player-status').textContent = '[CHECK] Ready';
+    }
+  }
+
+  _onPlayerNotReady(data) {
+    const container = document.getElementById('room-players');
+    if (!container) return;
+    const playerEl = container.querySelector(`.room-player[data-id="${data.playerId}"]`);
+    if (playerEl) {
+      playerEl.classList.remove('ready');
+      playerEl.querySelector('.player-status').textContent = 'Waiting...';
+    }
   }
 
   _leaveRoom() {
+    this.multiplayer.leaveRoom();
+    this.isOnlineGame = false;
     this._showPage('online-lobby');
   }
 
-  _startOnlineGame() {
-    alert('Starting online game... (Not yet implemented)');
+  _onOnlineGameStarted(data) {
+    // Initialize game state from multiplayer
+    this.gameState = new GameState({
+      targetScore: 100,
+      isSinglePlayer: false,
+    });
+
+    // Override with received game state
+    Object.assign(this.gameState, data.gameState);
+
+    // Rebind UI
+    this._rebindGameState();
+
+    // Show game screen
+    this._showPage('game-screen');
+
+    // Start the game
+    this.gameState.emit('deal', { hands: data.gameState.hands.map(h => h.map(c => c.id)) });
   }
 
-  _toggleReady() {
-    const btn = document.getElementById('btn-ready');
-    btn.textContent = btn.textContent === 'Ready' ? 'Not Ready' : 'Ready';
-    btn.classList.toggle('btn-primary');
-    btn.classList.toggle('btn-secondary');
+  _onOnlineGameStateUpdate(data) {
+    if (!this.gameState) return;
+    Object.assign(this.gameState, data.gameState);
+    this._rebindGameState();
+  }
+
+  _onOnlineBidPlaced(data) {
+    if (!this.gameState) return;
+    this.gameState.bidding.bids = data.bids;
+    this.gameState.bidding.currentBidderIndex = data.bids.findIndex(b => b === undefined);
+    if (this.gameState.bidding.currentBidderIndex === -1) {
+      this.gameState.bidding.currentBidderIndex = 0;
+    }
+    this.gameState.currentPlayer = this.gameState.bidding.currentBidderIndex;
+    this.biddingUI._updateButtons();
+    this.gameBoard._updateTurnIndicator(this.gameState.currentPlayer);
+  }
+
+  _onOnlineCardPlayed(data) {
+    if (!this.gameState) return;
+    // The game state will be updated via gameStateUpdate
+    this.gameBoard._onCardPlayed(data);
+  }
+
+  _onOnlineTurnChange(data) {
+    if (!this.gameState) return;
+    this.gameState.currentPlayer = data.player;
+    this.gameBoard._updateTurnIndicator(data.player);
+    this.biddingUI._onTurnChange({ player: data.player });
+  }
+
+  _onOnlineTrickComplete(data) {
+    if (!this.gameState) return;
+    this.gameBoard._onTrickComplete(data);
+  }
+
+  _onOnlineRoundEnd(data) {
+    if (!this.gameState) return;
+    this.gameBoard._onRoundEnd({ scores: { teamScores: data.scores, cumulativeScores: data.scores } });
+  }
+
+  _onOnlineGameOver(data) {
+    if (!this.gameState) return;
+    this.gameBoard._onGameOver({ winner: data.winner });
+  }
+
+  _onChatMessage(data) {
+    this.chatUI.addMessage(data.playerName, data.text, data.timestamp);
+  }
+
+  _onMultiplayerError(data) {
+    alert(`Error: ${data.reason || data.type || 'Unknown error'}`);
   }
 
   _copyRoomCode() {
     const code = document.getElementById('room-code').textContent;
     navigator.clipboard.writeText(code).then(() => {
-      alert('Room code copied!');
+      this.gameBoard._showToast('Room code copied!', 'success');
     });
   }
 }

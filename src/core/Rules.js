@@ -51,22 +51,28 @@ export function evaluateTrick(trick, leaderIndex = 0) {
 /**
  * Check if a bid is valid given previous bids
  * @param {number} bid - Proposed bid (0-13)
- * @param {number[]} previousBids - Bids already made by other players
+ * @param {number[]} previousBids - Bids already made by other players (length 4, may contain undefined)
  * @param {number} playerIndex - Current player index (0-3)
  * @returns {{valid: boolean, reason?: string}}
  */
 export function validateBid(bid, previousBids, playerIndex) {
-  if (bid < 0 || bid > 13 || !Number.isInteger(bid)) {
+  // Type and range validation
+  if (typeof bid !== 'number' || !Number.isInteger(bid) || bid < 0 || bid > 13) {
     return { valid: false, reason: 'Bid must be integer 0-13' };
   }
 
-  // Check if total of all bids would equal 13 (last bidder constraint)
-  const bidsSoFar = previousBids.filter(b => b !== undefined).length;
-  if (bidsSoFar === 3) {
-    // This is the 4th (last) bid
-    const allBids = [...previousBids];
-    allBids[playerIndex] = bid;
-    const total = allBids[0] + allBids[1] + allBids[2] + allBids[3];
+  // Create a complete bids array with 4 positions
+  // previousBids may have undefined for players who haven't bid yet
+  const allBids = [...previousBids, undefined, undefined, undefined, undefined];
+  // Fill in the first 4 positions with existing bids
+  const bidsArray = allBids.slice(0, 4);
+  bidsArray[playerIndex] = bid;
+
+  // Check if total of all bids would equal 13 (only when all 4 bids are set)
+  const bidsSoFar = bidsArray.filter(b => b !== undefined).length;
+  if (bidsSoFar === 4) {
+    // All 4 players have placed bids
+    const total = bidsArray.reduce((sum, b) => sum + (b || 0), 0);
     if (total === 13) {
       return { valid: false, reason: 'Total of all bids cannot equal 13' };
     }

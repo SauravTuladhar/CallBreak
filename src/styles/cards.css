@@ -105,7 +105,7 @@
 }
 
 .card-back-pattern::before {
-  content: '♠';
+  content: '[S]';
   position: absolute;
   top: 50%;
   left: 50%;
@@ -295,7 +295,7 @@
 }
 
 .player-area.current-turn .player-info::after {
-  content: '▶';
+  content: '[PLAY]';
   color: var(--accent-primary);
   animation: blink 1s infinite;
 }

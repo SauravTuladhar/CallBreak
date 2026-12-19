@@ -6,7 +6,7 @@
  */
 
 export const SUITS = ['S', 'H', 'D', 'C'];
-export const SUIT_SYMBOLS = { S: '♠', H: '♥', D: '♦', C: '♣' };
+export const SUIT_SYMBOLS = { S: '[S]', H: '[H]', D: '[D]', C: '[C]' };
 export const SUIT_NAMES = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
 export const RANK_NAMES = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 export const TRUMP_SUIT = 'S';

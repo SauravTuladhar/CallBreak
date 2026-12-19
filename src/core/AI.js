@@ -16,33 +16,43 @@ export class AIStrategy {
 
   // Helper: count tricks likely to win
   estimateTricks(hand, gameState) {
-    let tricks = 0;
-    const trumpCount = hand.filter(c => c.isTrump()).length;
-    const highTrumps = hand.filter(c => c.isTrump() && c.rank >= 11).length; // J,Q,K,A
-    const highNonTrumps = hand.filter(c => !c.isTrump() && c.rank >= 13).length; // K,A
+    try {
+      let tricks = 0;
+      const trumpCount = hand.filter(c => c.isTrump()).length;
+      const highTrumps = hand.filter(c => c.isTrump() && c.rank >= 11).length; // J,Q,K,A
+      const highNonTrumps = hand.filter(c => !c.isTrump() && c.rank >= 13).length; // K,A
 
-    // Each high trump is roughly a trick
-    tricks += highTrumps * 0.8;
-    // High non-trumps depend on distribution
-    tricks += highNonTrumps * 0.5;
-    // Long trump suit
-    if (trumpCount >= 5) tricks += 0.5;
-    if (trumpCount >= 7) tricks += 1;
+      // Each high trump is roughly a trick
+      tricks += highTrumps * 0.8;
+      // High non-trumps depend on distribution
+      tricks += highNonTrumps * 0.5;
+      // Long trump suit
+      if (trumpCount >= 5) tricks += 0.5;
+      if (trumpCount >= 7) tricks += 1;
 
-    return Math.min(13, Math.round(tricks));
+      return Math.min(13, Math.round(tricks));
+    } catch (e) {
+      console.error('estimateTricks error:', e.message);
+      return 0;
+    }
   }
 
   // Helper: card strength in context
   cardStrength(card, gameState, isLeading) {
-    let strength = card.rank / 14; // 0-1 base
-    if (card.isTrump()) strength += 1; // Trump bonus
+    try {
+      let strength = card.rank / 14; // 0-1 base
+      if (card.isTrump()) strength += 1; // Trump bonus
 
-    // Adjust based on cards played
-    const played = gameState.playedCards || [];
-    const higherTrumpsPlayed = played.filter(p => p.card.isTrump() && p.card.rank > card.rank).length;
-    strength -= higherTrumpsPlayed * 0.15;
+      // Adjust based on cards played
+      const played = gameState.playedCards || [];
+      const higherTrumpsPlayed = played.filter(p => p.card.isTrump() && p.card.rank > card.rank).length;
+      strength -= higherTrumpsPlayed * 0.15;
 
-    return strength;
+      return strength;
+    } catch (e) {
+      console.error('cardStrength error:', e.message);
+      return card.rank / 14;
+    }
   }
 }
 
@@ -59,8 +69,13 @@ export class EasyAI extends AIStrategy {
   }
 
   playCard(hand, validPlays, gameState) {
-    // Play random valid card
-    return validPlays[Math.floor(Math.random() * validPlays.length)];
+    try {
+      // Play random valid card
+      return validPlays[Math.floor(Math.random() * validPlays.length)];
+    } catch (e) {
+      console.error('EasyAI.playCard error:', e.message);
+      return validPlays?.[0];
+    }
   }
 }
 
@@ -80,8 +95,14 @@ export class MediumAI extends AIStrategy {
     let bid = Math.max(0, Math.min(13, estimate + variance));
 
     // Check total bid constraint (cannot equal 13 if last bidder)
-    // Sum bids of OTHER players (not by index 0,1,2 but by filtering undefined)
-    const bids = gameState.bidding || [];
+    // Handle both array and BiddingManager object
+    let bids = [];
+    if (Array.isArray(gameState.bidding)) {
+      bids = gameState.bidding;
+    } else if (gameState.bidding && typeof gameState.bidding.getBids === 'function') {
+      bids = gameState.bidding.getBids();
+    }
+
     const otherBids = bids.filter((b, i) => b !== undefined && i !== gameState.currentPlayer);
     const bidsSoFar = otherBids.length;
     if (bidsSoFar === 3) {
@@ -95,102 +116,124 @@ export class MediumAI extends AIStrategy {
   }
 
   playCard(hand, validPlays, gameState) {
-    const ledSuit = gameState.currentTrick?.length > 0 ? gameState.currentTrick[0].suit : null;
-    const isLeading = gameState.currentTrick?.length === 0;
-    const trickNumber = gameState.trickHistory?.length || 0;
+    try {
+      const ledSuit = gameState.currentTrick?.length > 0 ? gameState.currentTrick[0].suit : null;
+      const isLeading = gameState.currentTrick?.length === 0;
+      const trickNumber = gameState.trickHistory?.length || 0;
 
-    // If leading: play strongest card
-    if (isLeading) {
-      return this._chooseLead(validPlays, hand, gameState);
+      // If leading: play strongest card
+      if (isLeading) {
+        return this._chooseLead(validPlays, hand, gameState);
+      }
+
+      // Following suit
+      const sameSuit = validPlays.filter(c => c.suit === ledSuit);
+      if (sameSuit.length > 0) {
+        return this._chooseFollow(sameSuit, gameState, hand);
+      }
+
+      // Can't follow suit: discard or trump
+      return this._chooseDiscard(validPlays, hand, gameState);
+    } catch (e) {
+      console.error('MediumAI.playCard error:', e.message);
+      // Fallback: play first valid card
+      return validPlays?.[0];
     }
-
-    // Following suit
-    const sameSuit = validPlays.filter(c => c.suit === ledSuit);
-    if (sameSuit.length > 0) {
-      return this._chooseFollow(sameSuit, gameState, hand);
-    }
-
-    // Can't follow suit: discard or trump
-    return this._chooseDiscard(validPlays, hand, gameState);
   }
 
   _chooseLead(validPlays, hand, gameState) {
-    // Prefer: high trump, then high non-trump of longest suit
-    const trumps = validPlays.filter(c => c.isTrump());
-    if (trumps.length > 0) {
-      // Play highest trump unless we have many
-      if (hand.filter(c => c.isTrump()).length > 4 && trumps.some(c => c.rank >= 12)) {
-        // Save high trumps, play medium
-        const medium = trumps.filter(c => c.rank >= 9 && c.rank <= 11);
-        if (medium.length > 0) return medium[Math.floor(Math.random() * medium.length)];
+    try {
+      // Prefer: high trump, then high non-trump of longest suit
+      const trumps = validPlays.filter(c => c.isTrump());
+      if (trumps.length > 0) {
+        // Play highest trump unless we have many
+        if (hand.filter(c => c.isTrump()).length > 4 && trumps.some(c => c.rank >= 12)) {
+          // Save high trumps, play medium
+          const medium = trumps.filter(c => c.rank >= 9 && c.rank <= 11);
+          if (medium.length > 0) return medium[Math.floor(Math.random() * medium.length)];
+        }
+        return trumps.reduce((a, b) => a.rank > b.rank ? a : b);
       }
-      return trumps.reduce((a, b) => a.rank > b.rank ? a : b);
-    }
 
-    // No trumps: find longest suit and play high card
-    const suits = ['H', 'D', 'C'];
-    let bestSuit = suits[0], bestLen = 0;
-    for (const suit of suits) {
-      const len = hand.filter(c => c.suit === suit).length;
-      if (len > bestLen) { bestLen = len; bestSuit = suit; }
-    }
-    const suitCards = validPlays.filter(c => c.suit === bestSuit);
-    if (suitCards.length > 0) return suitCards.reduce((a, b) => a.rank > b.rank ? a : b);
+      // No trumps: find longest suit and play high card
+      const suits = ['H', 'D', 'C'];
+      let bestSuit = suits[0], bestLen = 0;
+      for (const suit of suits) {
+        const len = hand.filter(c => c.suit === suit).length;
+        if (len > bestLen) { bestLen = len; bestSuit = suit; }
+      }
+      const suitCards = validPlays.filter(c => c.suit === bestSuit);
+      if (suitCards.length > 0) return suitCards.reduce((a, b) => a.rank > b.rank ? a : b);
 
-    // Fallback: highest card
-    return validPlays.reduce((a, b) => a.rank > b.rank ? a : b);
+      // Fallback: highest card
+      return validPlays.reduce((a, b) => a.rank > b.rank ? a : b);
+    } catch (e) {
+      console.error('MediumAI._chooseLead error:', e.message);
+      return validPlays?.[0];
+    }
   }
 
   _chooseFollow(sameSuit, gameState, hand) {
-    const trick = gameState.currentTrick || [];
-    const winningCard = trick.length > 0 ? trick.reduce((a, b) =>
-      b.compare(a, trick[0].suit) > 0 ? b : a) : null;
+    try {
+      const trick = gameState.currentTrick || [];
+      const winningCard = trick.length > 0 ? trick.reduce((a, b) =>
+        b.compare(a, trick[0].suit) > 0 ? b : a) : null;
 
-    if (!winningCard) return sameSuit[0];
+      if (!winningCard) return sameSuit?.[0] ?? null;
 
-    // Can we beat it?
-    const winners = sameSuit.filter(c => c.compare(winningCard, winningCard.suit) > 0);
-    if (winners.length > 0) {
-      // Play lowest winner
-      return winners.reduce((a, b) => a.rank < b.rank ? a : b);
+      // Can we beat it?
+      const winners = sameSuit.filter(c => c.compare(winningCard, winningCard.suit) > 0);
+      if (winners.length > 0) {
+        // Play lowest winner
+        return winners.reduce((a, b) => a.rank < b.rank ? a : b);
+      }
+
+      // Can't win: play lowest
+      return sameSuit.reduce((a, b) => a.rank < b.rank ? a : b);
+    } catch (e) {
+      console.error('MediumAI._chooseFollow error:', e.message);
+      return sameSuit?.[0] ?? null;
     }
-
-    // Can't win: play lowest
-    return sameSuit.reduce((a, b) => a.rank < b.rank ? a : b);
   }
 
   _chooseDiscard(validPlays, hand, gameState) {
-    const trumps = validPlays.filter(c => c.isTrump());
-    const nonTrumps = validPlays.filter(c => !c.isTrump());
+    try {
+      const trumps = validPlays.filter(c => c.isTrump());
+      const nonTrumps = validPlays.filter(c => !c.isTrump());
 
-    // If another player is winning, don't waste trump
-    const trick = gameState.currentTrick || [];
-    const leader = gameState.trickLeader || 0;
-    let opponentWinning = false;
-    if (trick.length >= 2) {
-      const winnerIdx = trick.reduce((best, card, i) =>
-        card.compare(trick[best], trick[0].suit) > 0 ? i : best, 0);
-      const winnerPlayer = (leader + winnerIdx) % 4;
-      opponentWinning = winnerPlayer !== gameState.currentPlayer;
+      // If another player is winning, don't waste trump
+      const trick = gameState.currentTrick || [];
+      const leader = gameState.trickLeader || 0;
+      let opponentWinning = false;
+      if (trick.length >= 2) {
+        const winnerIdx = trick.reduce((best, card, i) =>
+          card.compare(trick[best], trick[0].suit) > 0 ? i : best, 0);
+        const winnerPlayer = (leader + winnerIdx) % 4;
+        opponentWinning = winnerPlayer !== gameState.currentPlayer;
+      }
+
+      if (opponentWinning && trumps.length > 0 && nonTrumps.length > 0) {
+        return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
+      }
+
+      // Late game: save trumps
+      const tricksPlayed = gameState.trickHistory?.length || 0;
+      if (tricksPlayed > 9 && trumps.length > 0 && nonTrumps.length > 0) {
+        return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
+      }
+
+      // Discard lowest non-trump
+      if (nonTrumps.length > 0) {
+        return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
+      }
+
+      // Must play trump: play lowest
+      return trumps.reduce((a, b) => a.rank < b.rank ? a : b);
+    } catch (e) {
+      console.error('MediumAI._chooseDiscard error:', e.message);
+      // Fallback: lowest valid play
+      return validPlays?.[0];
     }
-
-    if (opponentWinning && trumps.length > 0 && nonTrumps.length > 0) {
-      return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
-    }
-
-    // Late game: save trumps
-    const tricksPlayed = gameState.trickHistory?.length || 0;
-    if (tricksPlayed > 9 && trumps.length > 0 && nonTrumps.length > 0) {
-      return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
-    }
-
-    // Discard lowest non-trump
-    if (nonTrumps.length > 0) {
-      return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
-    }
-
-    // Must play trump: play lowest
-    return trumps.reduce((a, b) => a.rank < b.rank ? a : b);
   }
 }
 
@@ -242,8 +285,14 @@ export class HardAI extends AIStrategy {
     let bid = Math.round(tricks);
 
     // Adjust for total bid constraint (cannot equal 13 if last bidder)
-    // Sum bids of OTHER players (not by index 0,1,2 but by filtering undefined)
-    const bids = gameState.bidding || [];
+    // Handle both array and BiddingManager object
+    let bids = [];
+    if (Array.isArray(gameState.bidding)) {
+      bids = gameState.bidding;
+    } else if (gameState.bidding && typeof gameState.bidding.getBids === 'function') {
+      bids = gameState.bidding.getBids();
+    }
+
     const otherBids = bids.filter((b, i) => b !== undefined && i !== gameState.currentPlayer);
     const bidsSoFar = otherBids.length;
     if (bidsSoFar === 3) {
@@ -257,156 +306,177 @@ export class HardAI extends AIStrategy {
   }
 
   playCard(hand, validPlays, gameState) {
-    const ledSuit = gameState.currentTrick?.length > 0 ? gameState.currentTrick[0].suit : null;
-    const isLeading = gameState.currentTrick?.length === 0;
-    const trickNumber = gameState.trickHistory?.length || 0;
+    try {
+      const ledSuit = gameState.currentTrick?.length > 0 ? gameState.currentTrick[0].suit : null;
+      const isLeading = gameState.currentTrick?.length === 0;
+      const trickNumber = gameState.trickHistory?.length || 0;
 
-    if (isLeading) return this._leadCard(validPlays, hand, gameState, trickNumber);
+      if (isLeading) return this._leadCard(validPlays, hand, gameState, trickNumber);
 
-    const sameSuit = validPlays.filter(c => c.suit === ledSuit);
-    if (sameSuit.length > 0) return this._followSuit(sameSuit, hand, gameState, trickNumber);
+      const sameSuit = validPlays.filter(c => c.suit === ledSuit);
+      if (sameSuit.length > 0) return this._followSuit(sameSuit, hand, gameState, trickNumber);
 
-    return this._discardOrTrump(validPlays, hand, gameState, trickNumber);
+      return this._discardOrTrump(validPlays, hand, gameState, trickNumber);
+    } catch (e) {
+      console.error('HardAI.playCard error:', e.message);
+      // Fallback: play first valid card
+      return validPlays?.[0];
+    }
   }
 
   _leadCard(validPlays, hand, gameState, trickNumber) {
-    // Endgame: cash winners
-    if (trickNumber > 9) {
-      const winners = this._findSureWinners(validPlays, hand, gameState);
-      if (winners.length > 0) return winners[0];
-    }
-
-    // Trump management
-    const trumps = validPlays.filter(c => c.isTrump());
-    const myTrumps = hand.filter(c => c.isTrump());
-    const trumpPlayed = gameState.playedCards?.filter(p => p.card.isTrump()).length || 0;
-    const trumpOut = 13 - myTrumps.length - trumpPlayed;
-
-    // If short trump, don't lead trump
-    if (myTrumps.length <= 2 && trumps.length > 0 && validPlays.length > trumps.length) {
-      // Lead side suit
-    } else if (trumps.length > 0) {
-      // Lead trump strategically
-      if (myTrumps.length >= 5) {
-        // Draw trumps: play high
-        return trumps.reduce((a, b) => a.rank > b.rank ? a : b);
-      } else if (trumpOut <= 2) {
-        // Few trumps out: play high to draw
-        return trumps.reduce((a, b) => a.rank > b.rank ? a : b);
+    try {
+      // Endgame: cash winners
+      if (trickNumber > 9) {
+        const winners = this._findSureWinners(validPlays, hand, gameState);
+        if (winners.length > 0) return winners[0];
       }
-    }
 
-    // Lead from longest/strongest side suit
-    const suits = ['H', 'D', 'C'];
-    let bestSuit = null, bestScore = -1;
-    for (const suit of suits) {
-      const suitCards = hand.filter(c => c.suit === suit);
-      if (suitCards.length === 0) continue;
-      let score = suitCards.length * 0.5;
-      suitCards.forEach(c => {
-        if (c.rank === 14) score += 2;
-        else if (c.rank === 13) score += 1.5;
-        else if (c.rank === 12) score += 1;
-        else if (c.rank === 11) score += 0.5;
-      });
-      if (score > bestScore) { bestScore = score; bestSuit = suit; }
-    }
+      // Trump management
+      const trumps = validPlays.filter(c => c.isTrump());
+      const myTrumps = hand.filter(c => c.isTrump());
+      const trumpPlayed = gameState.playedCards?.filter(p => p.card.isTrump()).length || 0;
+      const trumpOut = 13 - myTrumps.length - trumpPlayed;
 
-    if (bestSuit) {
-      const suitCards = validPlays.filter(c => c.suit === bestSuit);
-      if (suitCards.length > 0) {
-        // Lead high from sequence, low from broken
-        const hasAK = suitCards.some(c => c.rank >= 13);
-        if (hasAK) return suitCards.reduce((a, b) => a.rank > b.rank ? a : b);
-        return suitCards.reduce((a, b) => a.rank < b.rank ? a : b); // Fourth best
+      // If short trump, don't lead trump
+      if (myTrumps.length <= 2 && trumps.length > 0 && validPlays.length > trumps.length) {
+        // Lead side suit
+      } else if (trumps.length > 0) {
+        // Lead trump strategically
+        if (myTrumps.length >= 5) {
+          // Draw trumps: play high
+          return trumps.reduce((a, b) => a.rank > b.rank ? a : b);
+        } else if (trumpOut <= 2) {
+          // Few trumps out: play high to draw
+          return trumps.reduce((a, b) => a.rank > b.rank ? a : b);
+        }
       }
-    }
 
-    // Fallback
-    return validPlays.reduce((a, b) => a.rank > b.rank ? a : b);
+      // Lead from longest/strongest side suit
+      const suits = ['H', 'D', 'C'];
+      let bestSuit = null, bestScore = -1;
+      for (const suit of suits) {
+        const suitCards = hand.filter(c => c.suit === suit);
+        if (suitCards.length === 0) continue;
+        let score = suitCards.length * 0.5;
+        suitCards.forEach(c => {
+          if (c.rank === 14) score += 2;
+          else if (c.rank === 13) score += 1.5;
+          else if (c.rank === 12) score += 1;
+          else if (c.rank === 11) score += 0.5;
+        });
+        if (score > bestScore) { bestScore = score; bestSuit = suit; }
+      }
+
+      if (bestSuit) {
+        const suitCards = validPlays.filter(c => c.suit === bestSuit);
+        if (suitCards.length > 0) {
+          // Lead high from sequence, low from broken
+          const hasAK = suitCards.some(c => c.rank >= 13);
+          if (hasAK) return suitCards.reduce((a, b) => a.rank > b.rank ? a : b);
+          return suitCards.reduce((a, b) => a.rank < b.rank ? a : b); // Fourth best
+        }
+      }
+
+      // Fallback
+      return validPlays.reduce((a, b) => a.rank > b.rank ? a : b);
+    } catch (e) {
+      console.error('HardAI._leadCard error:', e.message);
+      return validPlays?.[0];
+    }
   }
 
   _followSuit(sameSuit, hand, gameState, trickNumber) {
-    const trick = gameState.currentTrick || [];
-    const winningCard = trick.reduce((a, b) =>
-      b.compare(a, trick[0].suit) > 0 ? b : a);
+    try {
+      const trick = gameState.currentTrick || [];
+      const winningCard = trick.reduce((a, b) =>
+        b.compare(a, trick[0].suit) > 0 ? b : a);
 
-    const winners = sameSuit.filter(c => c.compare(winningCard, winningCard.suit) > 0);
+      const winners = sameSuit.filter(c => c.compare(winningCard, winningCard.suit) > 0);
 
-    // Opponent winning? (For signaling, we don't want to waste high cards if opponent is already winning)
-    // In individual play, "opponent" is anyone not us - check if another player is winning
-    const leader = gameState.trickLeader || 0;
-    let opponentWinning = false;
-    if (trick.length >= 2) {
-      const winnerIdx = trick.reduce((best, card, i) =>
-        card.compare(trick[best], trick[0].suit) > 0 ? i : best, 0);
-      const winnerPlayer = (leader + winnerIdx) % 4;
-      opponentWinning = winnerPlayer !== gameState.currentPlayer;
+      // Opponent winning? (For signaling, we don't want to waste high cards if opponent is already winning)
+      // In individual play, "opponent" is anyone not us - check if another player is winning
+      const leader = gameState.trickLeader || 0;
+      let opponentWinning = false;
+      if (trick.length >= 2) {
+        const winnerIdx = trick.reduce((best, card, i) =>
+          card.compare(trick[best], trick[0].suit) > 0 ? i : best, 0);
+        const winnerPlayer = (leader + winnerIdx) % 4;
+        opponentWinning = winnerPlayer !== gameState.currentPlayer;
+      }
+
+      if (opponentWinning && winners.length > 0) {
+        // Don't waste high cards if opponent is already winning
+        // Just play lowest winner
+        return winners.reduce((a, b) => a.rank < b.rank ? a : b);
+      }
+
+      if (winners.length > 0) {
+        // Play lowest winner
+        return winners.reduce((a, b) => a.rank < b.rank ? a : b);
+      }
+
+      // Can't win: signal or discard low
+      if (sameSuit.length > 1) {
+        // Play high-low to signal
+        const sorted = sameSuit.sort((a, b) => a.rank - b.rank);
+        // If we have high cards, play low then high
+        return sorted[0];
+      }
+      return sameSuit.reduce((a, b) => a.rank < b.rank ? a : b);
+    } catch (e) {
+      console.error('HardAI._followSuit error:', e.message);
+      return sameSuit?.[0] ?? null;
     }
-
-    if (opponentWinning && winners.length > 0) {
-      // Don't waste high cards if opponent is already winning
-      // Just play lowest winner
-      return winners.reduce((a, b) => a.rank < b.rank ? a : b);
-    }
-
-    if (winners.length > 0) {
-      // Play lowest winner
-      return winners.reduce((a, b) => a.rank < b.rank ? a : b);
-    }
-
-    // Can't win: signal or discard low
-    if (sameSuit.length > 1) {
-      // Play high-low to signal
-      const sorted = sameSuit.sort((a, b) => a.rank - b.rank);
-      // If we have high cards, play low then high
-      return sorted[0];
-    }
-    return sameSuit.reduce((a, b) => a.rank < b.rank ? a : b);
   }
 
   _discardOrTrump(validPlays, hand, gameState, trickNumber) {
-    const trumps = validPlays.filter(c => c.isTrump());
-    const nonTrumps = validPlays.filter(c => !c.isTrump());
+    try {
+      const trumps = validPlays.filter(c => c.isTrump());
+      const nonTrumps = validPlays.filter(c => !c.isTrump());
 
-    // Endgame: save trumps for winners
-    if (trickNumber > 10 && trumps.length > 0 && nonTrumps.length > 0) {
-      const sureWinners = this._findSureWinners(nonTrumps, hand, gameState);
-      if (sureWinners.length > 0) {
+      // Endgame: save trumps for winners
+      if (trickNumber > 10 && trumps.length > 0 && nonTrumps.length > 0) {
+        const sureWinners = this._findSureWinners(nonTrumps, hand, gameState);
+        if (sureWinners.length > 0) {
+          return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
+        }
+      }
+
+      // If another player is winning, don't waste trump
+      const trick = gameState.currentTrick || [];
+      const leader = gameState.trickLeader || 0;
+      let opponentWinning = false;
+      if (trick.length >= 2) {
+        const winnerIdx = trick.reduce((best, card, i) =>
+          card.compare(trick[best], trick[0].suit) > 0 ? i : best, 0);
+        const winnerPlayer = (leader + winnerIdx) % 4;
+        opponentWinning = winnerPlayer !== gameState.currentPlayer;
+      }
+
+      if (opponentWinning && trumps.length > 0 && nonTrumps.length > 0) {
         return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
       }
-    }
 
-    // If another player is winning, don't waste trump
-    const trick = gameState.currentTrick || [];
-    const leader = gameState.trickLeader || 0;
-    let opponentWinning = false;
-    if (trick.length >= 2) {
-      const winnerIdx = trick.reduce((best, card, i) =>
-        card.compare(trick[best], trick[0].suit) > 0 ? i : best, 0);
-      const winnerPlayer = (leader + winnerIdx) % 4;
-      opponentWinning = winnerPlayer !== gameState.currentPlayer;
-    }
+      // Late game: save high trumps
+      if (trickNumber > 8 && trumps.length > 0) {
+        const highTrumps = trumps.filter(c => c.rank >= 11);
+        if (highTrumps.length > 0 && nonTrumps.length > 0) {
+          return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
+        }
+      }
 
-    if (opponentWinning && trumps.length > 0 && nonTrumps.length > 0) {
-      return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
-    }
-
-    // Late game: save high trumps
-    if (trickNumber > 8 && trumps.length > 0) {
-      const highTrumps = trumps.filter(c => c.rank >= 11);
-      if (highTrumps.length > 0 && nonTrumps.length > 0) {
+      // Discard lowest non-trump
+      if (nonTrumps.length > 0) {
         return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
       }
-    }
 
-    // Discard lowest non-trump
-    if (nonTrumps.length > 0) {
-      return nonTrumps.reduce((a, b) => a.rank < b.rank ? a : b);
+      // Must trump: play lowest
+      return trumps.reduce((a, b) => a.rank < b.rank ? a : b);
+    } catch (e) {
+      console.error('HardAI._discardOrTrump error:', e.message);
+      return validPlays?.[0];
     }
-
-    // Must trump: play lowest
-    return trumps.reduce((a, b) => a.rank < b.rank ? a : b);
   }
 
   _findSureWinners(cards, hand, gameState) {

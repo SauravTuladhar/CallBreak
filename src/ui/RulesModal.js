@@ -18,7 +18,7 @@ export class RulesModal extends EventEmitter {
         <div class="modal-content">
           <div class="modal-header">
             <h3>Callbreak Rules</h3>
-            <button class="btn-icon" id="btn-close-rules" title="Close">×</button>
+            <button class="btn-icon" id="btn-close-rules" title="Close">x</button>
           </div>
           <div class="modal-body">
             <nav class="rules-tabs">
@@ -33,7 +33,7 @@ export class RulesModal extends EventEmitter {
                 <ul>
                   <li><strong>Players:</strong> 4 individual players (no partnerships)</li>
                   <li><strong>Deck:</strong> Standard 52 cards, no jokers</li>
-                  <li><strong>Trump:</strong> Spades (♠) is always the permanent trump suit</li>
+                  <li><strong>Trump:</strong> Spades ([S]) is always the permanent trump suit</li>
                   <li><strong>Deal:</strong> Each player receives 13 cards</li>
                   <li><strong>Objective:</strong> Win tricks to meet or exceed your bid</li>
                   <li><strong>Target:</strong> First player to reach 51 points wins (configurable)</li>
@@ -43,9 +43,9 @@ export class RulesModal extends EventEmitter {
               <div class="tab-panel" id="tab-bidding">
                 <h4>Bidding</h4>
                 <ul>
-                  <li>After dealing, each player bids 0–13 tricks they expect to win</li>
+                  <li>After dealing, each player bids 0-13 tricks they expect to win</li>
                   <li>Bidding starts with player to dealer's left, proceeds clockwise</li>
-                  <li><strong>Nil bid (0):</strong> Special bonus/penalty of ±10 points</li>
+                  <li><strong>Nil bid (0):</strong> Special bonus/penalty of ?10 points</li>
                   <li><strong>Constraint:</strong> Total of all four bids cannot equal 13</li>
                   <li>If the last bidder would make total 13, they must change their bid</li>
                 </ul>
@@ -63,19 +63,19 @@ export class RulesModal extends EventEmitter {
                   <li>13 tricks per round</li>
                 </ul>
                 <h4>Card Ranking</h4>
-                <p><strong>Trump (Spades):</strong> A ♠ K ♠ Q ♠ J ♠ 10 ♠ … 2 ♠</p>
-                <p><strong>Other suits:</strong> A ♥ K ♥ Q ♥ J ♥ … 2 ♥ (same for ♦ ♣)</p>
+                <p><strong>Trump (Spades):</strong> A [S] K [S] Q [S] J [S] 10 [S] ... 2 [S]</p>
+                <p><strong>Other suits:</strong> A [H] K [H] Q [H] J [H] ... 2 [H] (same for [D] [C])</p>
                 <p>All spades outrank all non-spades</p>
               </div>
 
               <div class="tab-panel" id="tab-scoring">
                 <h4>Scoring</h4>
                 <ul>
-                  <li><strong>Made bid:</strong> Score = bid + (overtricks × 0.1)</li>
-                  <li>Example: Bid 4, win 5 tricks → 4.1 points</li>
-                  <li><strong>Failed bid:</strong> Score = −bid</li>
-                  <li>Example: Bid 4, win 3 tricks → −4 points</li>
-                  <li><strong>Nil bid (0):</strong> Win 0 tricks → +10; Win any tricks → −10</li>
+                  <li><strong>Made bid:</strong> Score = bid + (overtricks x 0.1)</li>
+                  <li>Example: Bid 4, win 5 tricks -> 4.1 points</li>
+                  <li><strong>Failed bid:</strong> Score = ?bid</li>
+                  <li>Example: Bid 4, win 3 tricks -> ?4 points</li>
+                  <li><strong>Nil bid (0):</strong> Win 0 tricks -> +10; Win any tricks -> ?10</li>
                   <li><strong>Individual:</strong> Each player scores independently</li>
                   <li><strong>Game end:</strong> First player to reach target score wins</li>
                 </ul>

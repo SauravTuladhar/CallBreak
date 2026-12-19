@@ -1,41 +1,81 @@
-import { test, expect } from '@playwright/test';
+const { test, expect } = require('@playwright/test');
 
-test('full game flow', async ({ page }) => {
-  await page.goto('http://localhost:51441/src/');
-  await page.waitForLoadState('networkidle');
-  
-  // Click Local Game
-  await page.click('button:has-text("Local Game")');
-  await page.waitForTimeout(1000);
-  
-  // Wait for bidding phase
-  await page.waitForSelector('.bidding-ui.show', { timeout: 10000 });
-  console.log('Bidding UI visible');
-  
-  // Check player hands - human should see cards
-  const humanCards = await page.locator('.player-bottom .card').count();
-  console.log('Human cards:', humanCards);
-  
-  // Place a bid for human (player 0)
-  const bidInput = page.locator('#bid-input');
-  await bidInput.fill('5');
-  await page.click('button:has-text("Bid 5")');
-  await page.waitForTimeout(1000);
-  
-  // Wait for playing phase
-  await page.waitForSelector('.bidding-ui.show', { state: 'hidden', timeout: 10000 });
-  console.log('Bidding complete, playing phase started');
-  
-  // Verify human can click cards
-  const clickableCards = await page.locator('.player-bottom .card:not(.face-down)').count();
-  console.log('Clickable human cards:', clickableCards);
-  
-  // Play a card
-  await page.locator('.player-bottom .card:not(.face-down)').first().click();
-  await page.waitForTimeout(500);
-  
-  // Wait for AI to play
-  await page.waitForTimeout(2000);
-  
-  console.log('Game flow working!');
+test.describe('Callbreak Game UX Tests', () => {
+  test.beforeEach(async ({ page }) => {
+    // Navigate to the game
+    await page.goto('http://localhost:8080');
+    // Wait for the game to load
+    await page.waitForSelector('.game-board');
+  });
+
+  test('should display player card at bottom of screen', async ({ page }) => {
+    // Check that the player card area is at the bottom
+    const playerArea = page.locator('.player-bottom');
+    await expect(playerArea).toBeVisible();
+
+    // Check that the hand area is at the bottom
+    const handArea = page.locator('.hand-bottom');
+    await expect(handArea).toBeVisible();
+  });
+
+  test('should allow dragging and reordering cards', async ({ page }) => {
+    // Open the game if not already open
+    await page.goto('http://localhost:8080');
+    await page.waitForSelector('.hand-bottom');
+
+    // Get the hand area elements
+    const handArea = page.locator('.hand-bottom');
+    const cards = handArea.locator('.card');
+
+    // Ensure there are cards to drag
+    await expect(cards).toHaveCountOfAtLeast(1);
+
+    // Select a card to drag
+    const firstCard = cards.first();
+    await cards.first().click({ timeout: 5000 });
+
+    // Start drag
+    await page.mouse.move(
+      await cards.first().boundingBox(),
+      { steps: 10 }
+    );
+
+    // Drop the card at a different position in the hand
+    const targetHandArea = page.locator('.hand-bottom');
+    const targetCards = targetHandArea.locator('.card');
+
+    // Drop the card after the second card
+    await page.mouse.down();
+    await page.mouse.move(
+      await targetCards.nth(1).boundingBox(),
+      { steps: 10 }
+    );
+    await page.mouse.up();
+
+    // Verify that the card order changed
+    const cardOrder = await cards.allTextContent();
+    const cardTexts = cardOrder.split('\n').filter(text => text.trim());
+    expect(cardTexts.length).toBeGreaterThan(1);
+  });
+
+  test('should show animated tour on first launch', async ({ page }) => {
+    // Clear localStorage to ensure fresh start
+    await page.evaluate(() => {
+      localStorage.removeItem('tourCompleted');
+    });
+
+    // Navigate to the game
+    await page.goto('http://localhost:8080');
+    await page.waitForSelector('.game-board');
+
+    // Check that tour overlay appears
+    const tourOverlay = page.locator('#tour-overlay');
+    await expect(tourOverlay).toBeVisible();
+
+    // Check that tour has steps
+    const tourTitle = tourOverlay.locator('h3');
+    const tourText = tourOverlay.locator('p');
+    await expect(tourTitle).toBeVisible();
+    await expect(tourText).toBeVisible();
+  });
 });

@@ -21,7 +21,17 @@ export class GameBoard extends EventEmitter {
     this.isAnimating = false;
     this.validPlayHints = new Set();
 
+    // Track timeouts for cleanup
+    this._timeouts = new Set();
+    // Track event listeners for cleanup
+    this._eventListeners = new Map();
+
     this._createBoard();
+    this._bindGameState();
+  }
+
+  setGameState(gameState) {
+    this.gameState = gameState;
     this._bindGameState();
   }
 
@@ -82,7 +92,7 @@ export class GameBoard extends EventEmitter {
         <!-- Left Player -->
         <div class="player-area player-left" data-position="3">
           <div class="player-avatar" data-position="3">
-            <span class="avatar-icon">🛡️</span>
+            <span class="avatar-icon">🎯</span>
             <span class="player-turn-ring"></span>
           </div>
           <div class="player-info">
@@ -96,362 +106,378 @@ export class GameBoard extends EventEmitter {
           <div class="trick-area trick-left"></div>
         </div>
 
-        <!-- Center Trick Area -->
+        <!-- Center Trick Display -->
         <div class="center-trick">
           <div class="trick-cards"></div>
-          <div class="turn-indicator">
-            <span class="turn-text"></span>
-            <span class="turn-arrow"></span>
-          </div>
-          <div class="trump-indicator">♠ Spades are Trump</div>
         </div>
 
         <!-- Phase Indicator -->
-        <div class="phase-indicator" role="status" aria-live="polite"></div>
+        <div class="phase-indicator"></div>
 
-        <!-- Action Buttons (Bottom) -->
-        <div class="action-bar" style="display:none;">
-          <button class="btn btn-secondary" id="btn-undo" title="Undo (Ctrl+U)" aria-label="Undo last move">↶ Undo</button>
-          <button class="btn btn-secondary" id="btn-redo" title="Redo (Ctrl+R)" aria-label="Redo move">↷ Redo</button>
+        <!-- Action Bar -->
+        <div class="action-bar" style="display: none;">
+          <button class="btn btn-secondary btn-small" id="btn-undo" title="Undo (Ctrl+U)">
+            <span>↶</span> Undo
+          </button>
+          <button class="btn btn-secondary btn-small" id="btn-redo" title="Redo (Ctrl+R)">
+            <span>↷</span> Redo
+          </button>
         </div>
 
-        <!-- Valid Play Hints -->
-        <div class="play-hints" role="status" aria-live="polite"></div>
+        <!-- Play Hints -->
+        <div class="play-hints" style="display: none;"></div>
       </div>
     `;
 
-    // Cache elements
+    this._cacheElements();
+    this._bindUIEvents();
+  }
+
+  _cacheElements() {
     this.elements = {
-      players: {},
-      centerTrick: this.container.querySelector('.trick-cards'),
-      turnIndicator: this.container.querySelector('.turn-indicator'),
-      turnText: this.container.querySelector('.turn-text'),
-      turnArrow: this.container.querySelector('.turn-arrow'),
+      gameBoard: this.container.querySelector('.game-board'),
+      playerAreas: {
+        0: this.container.querySelector('.player-bottom'),
+        1: this.container.querySelector('.player-right'),
+        2: this.container.querySelector('.player-top'),
+        3: this.container.querySelector('.player-left'),
+      },
+      handAreas: {
+        0: this.container.querySelector('.hand-bottom'),
+        1: this.container.querySelector('.hand-right'),
+        2: this.container.querySelector('.hand-top'),
+        3: this.container.querySelector('.hand-left'),
+      },
+      trickAreas: {
+        0: this.container.querySelector('.trick-bottom'),
+        1: this.container.querySelector('.trick-right'),
+        2: this.container.querySelector('.trick-top'),
+        3: this.container.querySelector('.trick-left'),
+      },
+      centerTrick: this.container.querySelector('.center-trick .trick-cards'),
       phaseIndicator: this.container.querySelector('.phase-indicator'),
       actionBar: this.container.querySelector('.action-bar'),
-      btnUndo: this.container.querySelector('#btn-undo'),
-      btnRedo: this.container.querySelector('#btn-redo'),
       playHints: this.container.querySelector('.play-hints'),
-      trumpIndicator: this.container.querySelector('.trump-indicator')
+      undoBtn: this.container.querySelector('#btn-undo'),
+      redoBtn: this.container.querySelector('#btn-redo'),
     };
-
-    // Initialize player areas
-    for (let i = 0; i < 4; i++) {
-      const pos = PLAYER_POSITIONS[i];
-      const area = this.container.querySelector(`.player-${pos}`);
-      this.elements.players[i] = {
-        area,
-        avatar: area.querySelector('.player-avatar'),
-        turnRing: area.querySelector('.player-turn-ring'),
-        name: area.querySelector('.player-name'),
-        score: area.querySelector('.player-score'),
-        bid: area.querySelector('.player-bid'),
-        hand: area.querySelector('.hand-area'),
-        trick: area.querySelector('.trick-area')
-      };
-    }
-
-    // Bind action buttons
-    this.elements.btnUndo.addEventListener('click', () => this.emit('undo'));
-    this.elements.btnRedo.addEventListener('click', () => this.emit('redo'));
-
-    // Keyboard support for card selection
-    this._bindKeyboardNavigation();
   }
 
-  _bindKeyboardNavigation() {
-    this.container.addEventListener('keydown', (e) => {
-      if (this.gameState?.phase !== 'playing' || this.gameState.currentPlayer !== 0 || this.isAnimating) return;
-
-      const handEl = this.elements.players[0].hand;
-      const selectableCards = handEl.querySelectorAll('.card.selectable:not(.placeholder)');
-      const selectedCard = handEl.querySelector('.card.selected');
-
-      switch (e.key) {
-        case 'ArrowLeft':
-        case 'ArrowRight':
-          e.preventDefault();
-          this._navigateCards(selectableCards, selectedCard, e.key === 'ArrowLeft' ? -1 : 1);
-          break;
-        case 'Enter':
-        case ' ':
-          e.preventDefault();
-          if (selectedCard) selectedCard.click();
-          break;
-        case 'Escape':
-          if (selectedCard) {
-            selectedCard.classList.remove('selected');
-            soundManager.playClick();
-          }
-          break;
-      }
-    });
-  }
-
-  _navigateCards(cards, selected, direction) {
-    if (cards.length === 0) return;
-    const cardsArray = Array.from(cards);
-    let index = selected ? cardsArray.indexOf(selected) : (direction > 0 ? -1 : cardsArray.length);
-    index = (index + direction + cardsArray.length) % cardsArray.length;
-    cardsArray.forEach(c => c.classList.remove('selected'));
-    cardsArray[index].classList.add('selected');
-    cardsArray[index].scrollIntoView({ behavior: 'smooth', inline: 'center' });
-    soundManager.playClick();
+  _bindUIEvents() {
+    // Undo/Redo buttons
+    this.elements.undoBtn?.addEventListener('click', () => this.emit('undo'));
+    this.elements.redoBtn?.addEventListener('click', () => this.emit('redo'));
   }
 
   _bindGameState() {
     if (!this.gameState) return;
-    // Subscribe to game state events
+
+    // Listen for game state changes
     this.gameState.on('deal', (data) => this._onDeal(data));
     this.gameState.on('biddingStart', (data) => this._onBiddingStart(data));
     this.gameState.on('bidPlaced', (data) => this._onBidPlaced(data));
     this.gameState.on('playStart', (data) => this._onPlayStart(data));
+    this.gameState.on('turnChange', (data) => this._onTurnChange(data));
     this.gameState.on('cardPlayed', (data) => this._onCardPlayed(data));
     this.gameState.on('trickComplete', (data) => this._onTrickComplete(data));
-    this.gameState.on('turnChange', (data) => this._onTurnChange(data));
     this.gameState.on('roundEnd', (data) => this._onRoundEnd(data));
     this.gameState.on('gameOver', (data) => this._onGameOver(data));
     this.gameState.on('undo', (data) => this._onUndo(data));
     this.gameState.on('redo', (data) => this._onRedo(data));
   }
 
-  setGameState(gameState) {
-    // Remove old listeners if any
-    if (this.gameState) {
-      this.gameState.removeAllListeners();
-    }
-    this.gameState = gameState;
-    this._bindGameState();
-    this._updateActionBar();
-    this._renderAllHands();
-  }
-
-  // ========== Event Handlers ==========
-
   _onDeal(data) {
     this._updatePlayerNames();
-    this._clearAllHands();
-    this.isAnimating = true;
-
-    // Create card elements for animation
-    const cardElements = [];
-    const playerPositions = [];
-
-    for (let p = 0; p < 4; p++) {
-      data.hands[p].forEach(cardId => {
-        const card = this._createCardElementForDeal(cardId, p, p === 0);
-        cardElements.push(card);
-        playerPositions.push(p);
-      });
-    }
-
-    this.cardRenderer.animateDeal(cardElements, playerPositions, () => {
-      this.isAnimating = false;
-      this._renderAllHands();
-    });
+    this._renderAllHands();
+    this._updateActionBar();
+    this._showPhaseIndicator('DEALING');
   }
 
   _onBiddingStart(data) {
-    this._setPhase('Bidding');
-    this._updateTurnIndicator(data.currentBidder);
-    this._showActionBar(false);
-    this._clearPlayHints();
+    this._updatePlayerNames();
+    this._showPhaseIndicator('BIDDING');
   }
 
   _onBidPlaced(data) {
     this._updatePlayerBid(data.player, data.bid);
-    soundManager.playBid();
-
-    // Add bid pop animation
-    const bidEl = this.elements.players[data.player].bid;
-    bidEl.classList.add('bid-pop');
-    setTimeout(() => bidEl.classList.remove('bid-pop'), 500);
+    this._updateActionBar();
   }
 
   _onPlayStart(data) {
-    this._setPhase('Playing');
-    this._updateTurnIndicator(data.leader);
-    this._showActionBar(true);
-    this._renderAllHands(); // Re-render to attach click handlers for human player
-    this._showValidPlayHints();
-  }
-
-  _onCardPlayed(data) {
-    this._removeCardFromHand(data.player, data.cardId);
-    this._addCardToCenter(data.player, data.cardId);
-    soundManager.playCardPlay();
-
-    // Re-render human hand to update valid plays if it's human's turn
-    if (this.gameState && this.gameState.currentPlayer === 0 && this.gameState.phase === 'playing') {
-      this._renderHand(0);
-    } else {
-      // Just update hints
-      this._showValidPlayHints();
-    }
-  }
-
-  _onTrickComplete(data) {
-    this.isAnimating = true;
-
-    // Animate trick collection
-    const centerCards = this.elements.centerTrick.querySelectorAll('.card');
-    const cardArray = Array.from(centerCards);
-
-    // Show winner flash
-    this._flashWinner(data.winner);
-
-    this.cardRenderer.animateTrickCollection(cardArray, data.winner, () => {
-      this.elements.centerTrick.innerHTML = '';
-      this._updateTricksWon(data.tricksWon);
-      this.isAnimating = false;
-    });
-  }
-
-  _flashWinner(winnerIndex) {
-    const area = this.elements.players[winnerIndex].area;
-    area.classList.add('trick-winner-flash');
-    setTimeout(() => area.classList.remove('trick-winner-flash'), 1500);
+    this._showPhaseIndicator('PLAYING');
+    this._updateActionBar();
   }
 
   _onTurnChange(data) {
     this._updateTurnIndicator(data.player);
     this._updateActionBar();
-    // Re-render hand if it's human's turn to play
-    if (this.gameState && this.gameState.currentPlayer === 0 && this.gameState.phase === 'playing') {
-      this._renderHand(0);
-    }
+    this._updateValidPlayHints();
+  }
+
+  _onCardPlayed(data) {
+    this._animateCardPlay(data.player, data.cardId);
+    this._updateHandAfterPlay(data.player);
+    this._updateCenterTrick();
+    this._updateActionBar();
+  }
+
+  _onTrickComplete(data) {
+    this._showTrickWinner(data.winner);
+    this._updateTricksWon(data.tricksWon);
+    this._updateCenterTrick();
+    this._updateActionBar();
   }
 
   _onRoundEnd(data) {
-    this._setPhase(`Round ${this.gameState.roundNumber} Complete`);
-    this._showActionBar(false);
-    this._updateScores(data.scores);
-
-    // Add score pop animation
-    this._animateScoreUpdate(data.scores);
-
-    // Play win/lose sound for human player
-    const humanTeam = 0; // Player 0 and 2
-    const humanScore = data.scores.teamScores[0];
-    if (humanScore > 0) soundManager.playRoundWin();
-    else soundManager.playRoundLose();
-  }
-
-  _animateScoreUpdate(scores) {
-    const team0Score = scores.teamScores?.[0] || 0;
-    const team1Score = scores.teamScores?.[1] || 0;
-
-    // Animate team 0 (players 0, 2)
-    [0, 2].forEach(p => {
-      const scoreEl = this.elements.players[p].score;
-      const oldScore = parseInt(scoreEl.textContent) || 0;
-      const newScore = scores.cumulativeScores?.[0] || oldScore;
-      this._animateScoreChange(scoreEl, oldScore, newScore, team0Score > 0);
-    });
-
-    // Animate team 1 (players 1, 3)
-    [1, 3].forEach(p => {
-      const scoreEl = this.elements.players[p].score;
-      const oldScore = parseInt(scoreEl.textContent) || 0;
-      const newScore = scores.cumulativeScores?.[1] || oldScore;
-      this._animateScoreChange(scoreEl, oldScore, newScore, team1Score > 0);
-    });
-  }
-
-  _animateScoreChange(scoreEl, oldScore, newScore, isPositive) {
-    if (oldScore === newScore) return;
-
-    scoreEl.classList.add('score-pop');
-    scoreEl.classList.toggle('score-positive', isPositive);
-    scoreEl.classList.toggle('score-negative', !isPositive);
-    scoreEl.textContent = newScore;
-
-    setTimeout(() => {
-      scoreEl.classList.remove('score-pop', 'score-positive', 'score-negative');
-    }, 600);
+    this._showRoundScores(data);
+    this._updateActionBar();
   }
 
   _onGameOver(data) {
-    this._setPhase('Game Over');
-    this._showActionBar(false);
-    const playerNames = this.gameState.players || ['You', 'East', 'Opponent (Top)', 'West'];
-    const winnerName = playerNames[data.winner];
-    this._showMessage(`${winnerName} wins!`);
-
-    if (data.winner === 0) soundManager.playGameWin();
-    else soundManager.playGameLose();
+    this._showGameOver(data.winner);
+    this._updateActionBar();
   }
 
-  _onUndo(data) { this._renderAllHands(); this._updateActionBar(); }
-  _onRedo(data) { this._renderAllHands(); this._updateActionBar(); }
-
-  // ========== Rendering ==========
-
-  _createCardElement(cardId, selectable = false, faceUp = true) {
-    const card = Card.fromId(cardId);
-    return this.cardRenderer.createCardElement(card, { faceUp, selectable, data: { player: 0 } });
+  _onUndo(data) {
+    this._renderAllHands();
+    this._updateCenterTrick();
+    this._updateActionBar();
+    this._updateTurnIndicator(this.gameState.currentPlayer);
+    this._updateValidPlayHints();
   }
 
-  _createCardElementForDeal(cardId, playerIndex, selectable = false) {
-    const card = Card.fromId(cardId);
-    const faceUp = playerIndex === 0;
-    return this.cardRenderer.createCardElement(card, { faceUp, selectable, data: { player: playerIndex } });
+  _onRedo(data) {
+    this._renderAllHands();
+    this._updateCenterTrick();
+    this._updateActionBar();
+    this._updateTurnIndicator(this.gameState.currentPlayer);
+    this._updateValidPlayHints();
+  }
+
+  _updatePlayerNames() {
+    if (!this.gameState) return;
+    const players = this.gameState.players || PLAYER_NAMES;
+    for (let i = 0; i < 4; i++) {
+      const area = this.elements.playerAreas[i];
+      if (area) {
+        const nameEl = area.querySelector('.player-name');
+        if (nameEl) nameEl.textContent = players[i];
+      }
+    }
+  }
+
+  _updatePlayerBid(playerIndex, bid) {
+    const area = this.elements.playerAreas[playerIndex];
+    if (!area) return;
+    const bidEl = area.querySelector('.player-bid');
+    if (bidEl) {
+      bidEl.textContent = bid !== undefined ? `Bid: ${bid}` : '';
+      bidEl.classList.add('bid-pop');
+      setTimeout(() => bidEl.classList.remove('bid-pop'), 400);
+    }
+  }
+
+  _updateTurnIndicator(playerIndex) {
+    // Remove current-turn from all
+    Object.values(this.elements.playerAreas).forEach(area => {
+      area?.classList.remove('current-turn');
+      const ring = area?.querySelector('.player-turn-ring');
+      ring?.classList.remove('active');
+    });
+
+    // Add to current player
+    const currentArea = this.elements.playerAreas[playerIndex];
+    if (currentArea) {
+      currentArea.classList.add('current-turn');
+      const ring = currentArea.querySelector('.player-turn-ring');
+      ring?.classList.add('active');
+    }
+  }
+
+  _showPhaseIndicator(phase) {
+    const indicator = this.elements.phaseIndicator;
+    if (!indicator) return;
+
+    indicator.className = `phase-indicator phase-${phase.toLowerCase()}`;
+    indicator.textContent = phase;
+    indicator.classList.add('show');
+
+    // Hide after delay
+    clearTimeout(this._phaseIndicatorTimeout);
+    this._phaseIndicatorTimeout = setTimeout(() => {
+      indicator.classList.remove('show');
+    }, 3000);
   }
 
   _renderAllHands() {
-    for (let p = 0; p < 4; p++) {
-      this._renderHand(p);
+    if (!this.gameState) return;
+    for (let i = 0; i < 4; i++) {
+      this._renderHand(i);
     }
   }
 
   _renderHand(playerIndex) {
-    const handEl = this.elements.players[playerIndex].hand;
-    handEl.innerHTML = '';
+    const handArea = this.elements.handAreas[playerIndex];
+    if (!handArea) return;
 
-    const hand = this.gameState.hands[playerIndex];
+    const hand = this.gameState.hands[playerIndex] || [];
     const isHuman = playerIndex === 0 && this.gameState.isSinglePlayer;
-    const isCurrentTurn = this.gameState.currentPlayer === playerIndex;
-    const canPlay = isHuman && isCurrentTurn && this.gameState.phase === 'playing';
-    const canBid = isHuman && isCurrentTurn && this.gameState.phase === 'bidding';
+    const isCurrentTurn = this.gameState.currentPlayer === playerIndex && this.gameState.phase === 'playing';
+    const validPlays = isCurrentTurn ? this.gameState.getValidPlaysForCurrentPlayer() : [];
 
-    // Get valid plays for hint highlighting
-    const validPlays = canPlay ? this.gameState.getValidPlaysForCurrentPlayer() : [];
+    handArea.innerHTML = '';
 
     hand.forEach((card, index) => {
       const cardEl = this.cardRenderer.createCardElement(card, {
-        faceUp: playerIndex === 0,
-        selectable: canPlay,
-        data: { player: playerIndex, cardId: card.id, index }
+        faceDown: !isHuman,
+        selectable: isHuman && isCurrentTurn && validPlays.some(c => c.id === card.id),
+        draggable: isHuman && isCurrentTurn,
+        onClick: (el, c) => this._onHumanCardClick(el, c),
+        onDragStart: (el, c) => this._addDragEvents(el, playerIndex, c.id),
+      });
+      handArea.appendChild(cardEl);
+    });
+  }
+
+  _updateHandAfterPlay(playerIndex) {
+    this._renderHand(playerIndex);
+  }
+
+  _animateCardPlay(playerIndex, cardId) {
+    const card = Card.fromId(cardId);
+    if (!card) return;
+
+    // Get player area position
+    const area = this.elements.playerAreas[playerIndex];
+    if (!area) return;
+
+    const handArea = this.elements.handAreas[playerIndex];
+    const trickArea = this.elements.trickAreas[playerIndex];
+
+    // Create temporary card element for animation
+    const cardEl = this.cardRenderer.createCardElement(card, { faceDown: false });
+    cardEl.style.position = 'absolute';
+    cardEl.style.zIndex = '1000';
+    cardEl.style.pointerEvents = 'none';
+
+    // Position at hand area
+    const handRect = handArea.getBoundingClientRect();
+    const boardRect = this.elements.gameBoard.getBoundingClientRect();
+    cardEl.style.left = `${handRect.left - boardRect.left + handRect.width / 2 - 36}px`;
+    cardEl.style.top = `${handRect.top - boardRect.top + handRect.height / 2 - 50}px`;
+
+    this.elements.gameBoard.appendChild(cardEl);
+
+    // Animate to center trick
+    const centerRect = this.elements.centerTrick.getBoundingClientRect();
+    const targetX = centerRect.left - boardRect.left + centerRect.width / 2 - 36;
+    const targetY = centerRect.top - boardRect.top + centerRect.height / 2 - 50;
+
+    requestAnimationFrame(() => {
+      cardEl.style.transition = 'all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)';
+      cardEl.style.left = `${targetX}px`;
+      cardEl.style.top = `${targetY}px`;
+      cardEl.style.transform = 'scale(1)';
+
+      setTimeout(() => {
+        cardEl.remove();
+        this._updateCenterTrick();
+      }, 400);
+    });
+  }
+
+  _updateCenterTrick() {
+    if (!this.gameState) return;
+    const centerTrick = this.elements.centerTrick;
+    if (!centerTrick) return;
+
+    centerTrick.innerHTML = '';
+
+    this.gameState.currentTrick.forEach((card, i) => {
+      const cardEl = this.cardRenderer.createCardElement(card, { faceDown: false });
+      cardEl.style.width = '72px';
+      cardEl.style.height = '100px';
+      cardEl.style.opacity = '0';
+      cardEl.style.transform = 'scale(0.8)';
+      cardEl.style.setProperty('--rotation', `${(i - 1.5) * 15}deg`);
+      centerTrick.appendChild(cardEl);
+
+      requestAnimationFrame(() => {
+        cardEl.style.transition = 'all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)';
+        cardEl.style.opacity = '1';
+        cardEl.style.transform = 'scale(1)';
+      });
+    });
+  }
+
+  _showTrickWinner(winner) {
+    const area = this.elements.playerAreas[winner];
+    if (!area) return;
+    area.classList.add('trick-winner-flash');
+    setTimeout(() => area.classList.remove('trick-winner-flash'), 1500);
+  }
+
+  _updateTricksWon(tricksWon) {
+    if (!this.gameState) return;
+    // Could display trick counts
+  }
+
+  _showRoundScores(data) {
+    // Toast with round scores
+    const scores = data.scores?.teamScores || [0, 0];
+    this._showToast(`Round complete: Team 0: ${scores[0]} | Team 1: ${scores[1]}`, 'info');
+  }
+
+  _showGameOver(winner) {
+    const teamNames = ['Team 0 (You & Opp)', 'Team 1 (East & West)'];
+    this._showToast(`Game Over! ${teamNames[winner]} wins!`, 'success');
+  }
+
+  _updateActionBar() {
+    if (!this.gameState) return;
+
+    const canUndo = this.gameState.canUndo();
+    const canRedo = this.gameState.canRedo();
+
+    this.elements.undoBtn.disabled = !canUndo;
+    this.elements.redoBtn.disabled = !canRedo;
+
+    // Show action bar during play phase
+    if (this.gameState.phase === 'playing' || this.gameState.phase === 'bidding') {
+      this.elements.actionBar.style.display = 'flex';
+    } else {
+      this.elements.actionBar.style.display = 'none';
+    }
+  }
+
+  _updateValidPlayHints() {
+    if (!this.gameState || this.gameState.phase !== 'playing') {
+      this.elements.playHints.style.display = 'none';
+      return;
+    }
+
+    const validPlays = this.gameState.getValidPlaysForCurrentPlayer();
+    if (validPlays.length === 0) {
+      this.elements.playHints.style.display = 'none';
+      return;
+    }
+
+    // Show hints for human player
+    if (this.gameState.currentPlayer === 0 && this.gameState.isSinglePlayer) {
+      const suitCounts = {};
+      validPlays.forEach(c => {
+        suitCounts[c.suit] = (suitCounts[c.suit] || 0) + 1;
       });
 
-      // Ensure opponent cards always show face-down
-      if (playerIndex !== 0) {
-        cardEl.classList.remove('face-up');
-        cardEl.classList.add('face-down');
-        cardEl.innerHTML = '<div class="card-back-pattern"></div>';
-      }
+      const hints = Object.entries(suitCounts).map(([suit, count]) => {
+        const symbol = { S: '♠', H: '♥', D: '♦', C: '♣' }[suit];
+        return `${symbol} ${count}`;
+      }).join(' • ');
 
-      // Highlight valid plays
-      if (canPlay && validPlays.some(c => c.id === card.id)) {
-        cardEl.classList.add('valid-play');
-      }
-
-      if (canPlay) {
-        cardEl.addEventListener('click', () => this._onHumanCardClick(cardEl, card));
-      }
-
-      // Add entrance animation delay
-      cardEl.style.animationDelay = `${index * 30}ms`;
-
-      handEl.appendChild(cardEl);
-    });
-
-    // Add placeholder for empty slots (visual consistency) - only for human player
-    const maxCards = 13;
-    if (playerIndex === 0) {
-      for (let i = hand.length; i < maxCards; i++) {
-        handEl.appendChild(this.cardRenderer.createPlaceholder());
-      }
+      this.elements.playHints.textContent = `Playable: ${hints}`;
+      this.elements.playHints.style.display = 'block';
+    } else {
+      this.elements.playHints.style.display = 'none';
     }
   }
 
@@ -490,197 +516,171 @@ export class GameBoard extends EventEmitter {
     }
   }
 
+  _addDragEvents(cardEl, playerIndex, cardId) {
+    // Drag start
+    cardEl.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/plain', cardId);
+      cardEl.classList.add('dragging');
+      soundManager.playDragStart();
+    });
+
+    // Drag over
+    cardEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      cardEl.classList.add('drop-target');
+    });
+
+    // Drag leave
+    cardEl.addEventListener('dragleave', () => {
+      cardEl.classList.remove('drop-target');
+    });
+
+    // Drop
+    cardEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      cardEl.classList.remove('dragging', 'drop-target');
+
+      const draggedCardId = e.dataTransfer.getData('text/plain');
+      const targetHandEl = cardEl.parentElement; // The hand area
+      const cardsEl = targetHandEl.querySelectorAll('.card.selectable:not(.placeholder)');
+      const cardsArray = Array.from(cardsEl);
+
+      // Find the index where the drop occurred
+      let dropIndex = -1;
+      const rect = cardEl.getBoundingClientRect();
+      const handRect = targetHandEl.getBoundingClientRect();
+
+      // Calculate the position relative to the hand
+      const x = rect.left - handRect.left;
+      const y = rect.top - handRect.top;
+
+      // Determine which card the drop is over
+      for (let i = 0; i < cardsArray.length; i++) {
+        const cardRect = cardsArray[i].getBoundingClientRect();
+        if (x >= cardRect.left && x <= cardRect.right && y >= cardRect.top && y <= cardRect.bottom) {
+          dropIndex = i;
+          break;
+        }
+      }
+
+      if (dropIndex === -1) {
+        // Drop outside any card, maybe at the end
+        dropIndex = cardsArray.length;
+      }
+
+      // Only allow reordering if it's the human player's turn and the card is playable
+      if (this.gameState?.phase === 'playing' && this.gameState.currentPlayer === 0 && this.gameState.getValidPlaysForCurrentPlayer().some(c => c.id === draggedCardId)) {
+        // Check if the move is valid (same suit or any card if leading)
+        const currentTrick = this.gameState.currentTrick;
+        const ledSuit = currentTrick.length > 0 ? currentTrick[0].suit : null;
+        const card = this.gameState.getCardById(draggedCardId);
+
+        let isValidMove = true;
+        if (ledSuit && card.suit !== ledSuit) {
+          isValidMove = false;
+        }
+
+        if (isValidMove) {
+          // Update the game state: move the card to the new position
+          const hand = this.gameState.hands[playerIndex];
+          const cardIndex = hand.findIndex(c => c.id === draggedCardId);
+          if (cardIndex === -1) return; // Card not found
+
+          // Remove the card from its current position and insert at dropIndex
+          const cardObject = hand[cardIndex];
+          hand.splice(cardIndex, 1);
+          hand.splice(dropIndex, 0, cardObject);
+
+          // Update the UI
+          this._renderHand(playerIndex); // Re-render the hand to reflect the new order
+          soundManager.playDragDrop();
+        } else {
+          this._showToast('Must follow suit!', 'error');
+        }
+      } else {
+        this._showToast('Cannot play this card here', 'error');
+      }
+    });
+  }
+
   _showToast(message, type = 'info') {
+    // Create toast element
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
     toast.textContent = message;
-    toast.setAttribute('role', 'alert');
-    toast.setAttribute('aria-live', 'polite');
-    this.container.appendChild(toast);
+    toast.style.cssText = `
+      position: fixed;
+      bottom: 200px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      padding: 12px 24px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 14px;
+      box-shadow: 0 8px 32px var(--shadow-strong);
+      opacity: 0;
+      z-index: 200;
+      transition: all var(--transition-normal);
+      pointer-events: none;
+    `;
 
-    // Trigger animation
-    requestAnimationFrame(() => toast.classList.add('show'));
+    const colors = {
+      error: { bg: 'var(--error-color)', color: 'white' },
+      success: { bg: 'var(--success-color)', color: 'white' },
+      info: { bg: 'var(--accent-cyan)', color: 'var(--bg-primary)' },
+    };
+
+    const color = colors[type] || colors.info;
+    toast.style.background = color.bg;
+    toast.style.color = color.color;
+
+    document.body.appendChild(toast);
+
+    requestAnimationFrame(() => {
+      toast.style.opacity = '1';
+      toast.style.transform = 'translateX(-50%) translateY(0)';
+    });
 
     setTimeout(() => {
-      toast.classList.remove('show');
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(-50%) translateY(100px)';
       setTimeout(() => toast.remove(), 300);
     }, 3000);
   }
 
-  _removeCardFromHand(playerIndex, cardId) {
-    const handEl = this.elements.players[playerIndex].hand;
-    const cardEl = handEl.querySelector(`[data-card-id="${cardId}"]`);
-    if (cardEl) cardEl.remove();
-  }
-
-  _addCardToCenter(playerIndex, cardId) {
-    const card = Card.fromId(cardId);
-    const cardEl = this.cardRenderer.createCardElement(card, { faceUp: true });
-
-    // Position based on player
-    const positions = ['bottom', 'right', 'top', 'left'];
-    cardEl.classList.add(`from-${positions[playerIndex]}`);
-
-    this.elements.centerTrick.appendChild(cardEl);
-
-    // Animate card play with flip and slide
-    cardEl.style.opacity = '0';
-    cardEl.style.transform = 'scale(0.8) rotate(-180deg)';
-    cardEl.offsetHeight; // Force reflow
-
-    requestAnimationFrame(() => {
-      cardEl.style.transition = 'all 300ms cubic-bezier(0.4, 0, 0.2, 1)';
-      cardEl.style.opacity = '1';
-      cardEl.style.transform = 'scale(1) rotate(0deg)';
-    });
-  }
-
-  _clearAllHands() {
-    for (let p = 0; p < 4; p++) {
-      this.elements.players[p].hand.innerHTML = '';
-      this.elements.players[p].trick.innerHTML = '';
-      this.elements.players[p].bid.textContent = '';
+  getCardById(cardId) {
+    if (!this.gameState) return null;
+    for (const hand of this.gameState.hands) {
+      const card = hand.find(c => c.id === cardId);
+      if (card) return card;
     }
-    this.elements.centerTrick.innerHTML = '';
+    return null;
   }
-
-  _updatePlayerNames() {
-    for (let p = 0; p < 4; p++) {
-      this.elements.players[p].name.textContent = this.gameState.players[p] || PLAYER_NAMES[p];
-    }
-  }
-
-  _updatePlayerBid(playerIndex, bid) {
-    this.elements.players[playerIndex].bid.textContent = `Bid: ${bid}`;
-  }
-
-  _updateTricksWon(tricksWon) {
-    for (let p = 0; p < 4; p++) {
-      // Could show tricks won near player name
-    }
-  }
-
-  _updateScores(data) {
-    const scores = data.scores.cumulativeScores || data.scores.teamScores || [0, 0];
-    // Team 0: players 0,2; Team 1: players 1,3
-    this.elements.players[0].score.textContent = scores[0];
-    this.elements.players[2].score.textContent = scores[0];
-    this.elements.players[1].score.textContent = scores[1];
-    this.elements.players[3].score.textContent = scores[1];
-  }
-
-  _updateTurnIndicator(playerIndex) {
-    // Remove previous indicators
-    document.querySelectorAll('.player-area.current-turn').forEach(el => el.classList.remove('current-turn'));
-    document.querySelectorAll('.player-turn-ring.active').forEach(el => el.classList.remove('active'));
-
-    if (playerIndex != null && this.elements.players[playerIndex]) {
-      this.elements.players[playerIndex].area.classList.add('current-turn');
-      this.elements.players[playerIndex].turnRing.classList.add('active');
-    }
-
-    // Update center indicator - use currentPlayer if not provided
-    const idx = playerIndex !== undefined && this.elements.players[playerIndex] ? playerIndex : this.gameState?.currentPlayer;
-    const names = this.gameState?.players || ['You', 'East', 'Opponent (Top)', 'West'];
-    if (idx !== undefined && names[idx]) {
-      this.elements.turnText.textContent = `${names[idx]}'s turn`;
-    }
-
-    // Add pulse animation only if we have a valid indicator
-    const indicator = this.elements.turnIndicator;
-    if (indicator) {
-      indicator.classList.add('pulse');
-      setTimeout(() => indicator.classList.remove('pulse'), 1000);
-    }
-  }
-
-  _updateActionBar() {
-    const canUndo = this.gameState.canUndo();
-    const canRedo = this.gameState.canRedo();
-    this.elements.btnUndo.disabled = !canUndo;
-    this.elements.btnRedo.disabled = !canRedo;
-    this.elements.btnUndo.style.display = this.gameState.isSinglePlayer ? 'inline-block' : 'none';
-    this.elements.btnRedo.style.display = this.gameState.isSinglePlayer ? 'inline-block' : 'none';
-  }
-
-  _showActionBar(show) {
-    this.elements.actionBar.style.display = show ? 'flex' : 'none';
-  }
-
-  _showValidPlayHints() {
-    if (!this.gameState || this.gameState.currentPlayer !== 0 || this.gameState.phase !== 'playing') {
-      this._clearPlayHints();
-      return;
-    }
-
-    const validPlays = this.gameState.getValidPlaysForCurrentPlayer();
-    const handEl = this.elements.players[0].hand;
-    const cards = handEl.querySelectorAll('.card.selectable:not(.placeholder)');
-
-    // Clear previous hints
-    this._clearPlayHints();
-
-    // Highlight valid plays
-    cards.forEach(cardEl => {
-      const cardId = cardEl.dataset.cardId;
-      if (validPlays.some(c => c.id === cardId)) {
-        cardEl.classList.add('valid-play');
-      }
-    });
-
-    // Show hint text
-    if (validPlays.length > 0) {
-      const ledSuit = this.gameState.currentTrick.length > 0 ? this.gameState.currentTrick[0].suit : null;
-      let hintText = '';
-      if (ledSuit) {
-        const suitNames = { S: 'Spades (♠)', H: 'Hearts (♥)', D: 'Diamonds (♦)', C: 'Clubs (♣)' };
-        hintText = `Follow suit: ${suitNames[ledSuit]} (${validPlays.length} valid card${validPlays.length !== 1 ? 's' : ''})`;
-      } else {
-        hintText = `Lead any card (${validPlays.length} options)`;
-      }
-      this.elements.playHints.textContent = hintText;
-      this.elements.playHints.classList.add('show');
-    }
-  }
-
-  _clearPlayHints() {
-    const handEl = this.elements.players[0].hand;
-    const cards = handEl.querySelectorAll('.card.valid-play');
-    cards.forEach(cardEl => cardEl.classList.remove('valid-play'));
-    this.elements.playHints.classList.remove('show');
-    this.elements.playHints.textContent = '';
-  }
-
-  _setPhase(phase) {
-    this.elements.phaseIndicator.textContent = phase;
-    this.elements.phaseIndicator.className = 'phase-indicator show';
-
-    // Add specific phase class for styling
-    const phaseLower = phase.toLowerCase();
-    if (phaseLower.includes('bidding')) this.elements.phaseIndicator.classList.add('phase-bidding');
-    else if (phaseLower.includes('playing')) this.elements.phaseIndicator.classList.add('phase-playing');
-    else if (phaseLower.includes('deal')) this.elements.phaseIndicator.classList.add('phase-dealing');
-    else if (phaseLower.includes('round')) this.elements.phaseIndicator.classList.add('phase-round-end');
-    else if (phaseLower.includes('game over')) this.elements.phaseIndicator.classList.add('phase-game-over');
-
-    setTimeout(() => {
-      this.elements.phaseIndicator.classList.remove('show', 'phase-bidding', 'phase-playing', 'phase-dealing', 'phase-round-end', 'phase-game-over');
-    }, 3000);
-  }
-
-  _showMessage(message) {
-    // Create toast message
-    const toast = document.createElement('div');
-    toast.className = 'toast-message';
-    toast.textContent = message;
-    this.container.appendChild(toast);
-    setTimeout(() => toast.remove(), 5000);
-  }
-
-  // ========== Cleanup ==========
 
   destroy() {
-    this.gameState.removeAllListeners();
+    // Clear all timeouts
+    this._timeouts.forEach(timer => clearTimeout(timer));
+    this._timeouts.clear();
+
+    // Clear phase indicator timeout
+    clearTimeout(this._phaseIndicatorTimeout);
+
+    // Remove event listeners from gameState
+    if (this.gameState) {
+      this.gameState.off('deal', this._onDeal);
+      this.gameState.off('biddingStart', this._onBiddingStart);
+      this.gameState.off('bidPlaced', this._onBidPlaced);
+      this.gameState.off('playStart', this._onPlayStart);
+      this.gameState.off('turnChange', this._onTurnChange);
+      this.gameState.off('cardPlayed', this._onCardPlayed);
+      this.gameState.off('trickComplete', this._onTrickComplete);
+      this.gameState.off('roundEnd', this._onRoundEnd);
+      this.gameState.off('gameOver', this._onGameOver);
+      this.gameState.off('undo', this._onUndo);
+      this.gameState.off('redo', this._onRedo);
+    }
+
+    // Clean up container
     this.container.innerHTML = '';
   }
 }

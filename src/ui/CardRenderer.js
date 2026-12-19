@@ -1,6 +1,6 @@
 /**
  * Card Renderer - Creates DOM elements for cards with animations
- * Uses Unicode suits (♠♥♦♣)
+ * Uses Unicode suits ([S][H][D][C])
  */
 import { Card, SUIT_SYMBOLS } from '../core/Card.js';
 import { soundManager } from '../utils/SoundManager.js';

@@ -1,43 +1,35 @@
-/**
- * Simple Event Emitter for game state communication
- */
-export class EventEmitter {
+class EventEmitter {
   constructor() {
-    this.events = new Map();
+    this.listeners = new Map();
   }
 
-  on(event, listener) {
-    if (!this.events.has(event)) this.events.set(event, new Set());
-    this.events.get(event).add(listener);
-    return () => this.off(event, listener); // Return unsubscribe function
+  on(event, handler) {
+    if (!this.listeners.has(event)) {
+      this.listeners.set(event, new Set());
+    }
+    this.listeners.get(event).add(handler);
   }
 
-  off(event, listener) {
-    if (this.events.has(event)) {
-      this.events.get(event).delete(listener);
+  off(event, handler) {
+    if (this.listeners.has(event)) {
+      const handlers = this.listeners.get(event);
+      handlers.delete(handler);
+      if (handlers.size === 0) {
+        this.listeners.delete(event);
+      }
     }
   }
 
-  emit(event, data) {
-    if (this.events.has(event)) {
-      this.events.get(event).forEach(listener => {
-        try { listener(data); } catch (e) { console.error(`Event error (${event}):`, e); }
-      });
+  emit(event, ...args) {
+    if (this.listeners.has(event)) {
+      const handlers = this.listeners.get(event);
+      handlers.forEach(handler => handler(...args));
     }
   }
 
-  once(event, listener) {
-    const wrapper = (data) => {
-      listener(data);
-      this.off(event, wrapper);
-    };
-    return this.on(event, wrapper);
-  }
-
-  removeAllListeners(event) {
-    if (event) this.events.delete(event);
-    else this.events.clear();
+  removeAllListeners() {
+    this.listeners.clear();
   }
 }
 
-export default EventEmitter;
+export { EventEmitter };
