@@ -120,6 +120,14 @@ export class SoundManager {
     this._playTone(800, 0.05, 'sine', 0.15);
   }
 
+  playDragStart() {
+    this._playTone(600, 0.05, 'sine', 0.1);
+  }
+
+  playDragDrop() {
+    this._playTone(800, 0.08, 'sine', 0.15);
+  }
+
   // Cleanup
   destroy() {
     if (this.audioContext) {

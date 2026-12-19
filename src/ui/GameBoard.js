@@ -333,7 +333,7 @@ export class GameBoard extends EventEmitter {
         selectable: isHuman && isCurrentTurn && validPlays.some(c => c.id === card.id),
         draggable: isHuman && isCurrentTurn,
         onClick: (el, c) => this._onHumanCardClick(el, c),
-        onDragStart: (el, c) => this._addDragEvents(el, playerIndex, c.id),
+        onDragStart: (e, el, c) => this._addDragEvents(e, el, playerIndex, c.id),
       });
       handArea.appendChild(cardEl);
     });
@@ -516,31 +516,28 @@ export class GameBoard extends EventEmitter {
     }
   }
 
-  _addDragEvents(cardEl, playerIndex, cardId) {
-    // Drag start
-    cardEl.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', cardId);
-      cardEl.classList.add('dragging');
-      soundManager.playDragStart();
-    });
+  _addDragEvents(e, cardEl, playerIndex, cardId) {
+    // This is called as the dragstart handler, so we handle the dragstart here
+    e.dataTransfer.setData('text/plain', cardId);
+    e.dataTransfer.effectAllowed = 'move';
+    cardEl.classList.add('dragging');
+    soundManager.playDragStart();
 
-    // Drag over
-    cardEl.addEventListener('dragover', (e) => {
-      e.preventDefault();
+    // Also add the other drag events to the card element
+    cardEl.addEventListener('dragover', (ev) => {
+      ev.preventDefault();
       cardEl.classList.add('drop-target');
-    });
+    }, { once: false });
 
-    // Drag leave
     cardEl.addEventListener('dragleave', () => {
       cardEl.classList.remove('drop-target');
-    });
+    }, { once: false });
 
-    // Drop
-    cardEl.addEventListener('drop', (e) => {
-      e.preventDefault();
+    cardEl.addEventListener('drop', (ev) => {
+      ev.preventDefault();
       cardEl.classList.remove('dragging', 'drop-target');
 
-      const draggedCardId = e.dataTransfer.getData('text/plain');
+      const draggedCardId = ev.dataTransfer.getData('text/plain');
       const targetHandEl = cardEl.parentElement; // The hand area
       const cardsEl = targetHandEl.querySelectorAll('.card.selectable:not(.placeholder)');
       const cardsArray = Array.from(cardsEl);

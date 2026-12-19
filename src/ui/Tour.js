@@ -1,98 +1,350 @@
-import { ToastContainer, toast } from 'react-hot-toast';
+/**
+ * Animated Onboarding Tour for Callbreak
+ * Guides new users through the game flow with interactive highlights
+ */
 
-const TourSteps = [
-  {
-    id: 'welcome',
-    title: 'Welcome to Callbreak!',
-    content: 'Tap to start your first game.',
-    targetSelector: 'start-btn',
-  },
-  {
-    id: 'card-placement',
-    title: 'Drag Cards',
-    content: 'Drag cards to arrange your hand.',
-    targetSelector: 'card-container',
-  },
-  {
-    id: 'target-setup',
-    title: 'Set Target',
-    content: 'Click the target area to set your goal.',
-    targetSelector: 'target-area',
-  },
-  {
-    id: 'start-game',
-    title: 'Start Playing',
-    content: 'Tap the start button to begin.',
-    targetSelector: 'start-game-btn',
-  },
-];
-
-export const showTour = () => {
-  // Check if tour has been completed
-  if (localStorage.getItem('tourCompleted')) {
-    return;
+export class Tour {
+  constructor(app) {
+    this.app = app;
+    this.currentStep = 0;
+    this.overlay = null;
+    this.contentEl = null;
+    this.spotlight = null;
+    this.isActive = false;
+    this.steps = [
+      {
+        id: 'welcome',
+        title: 'Welcome to Callbreak!',
+        message: 'Callbreak is a trick-taking card game for 4 players. You\'ll play against 3 AI opponents.',
+        target: null, // No specific target - full screen
+        position: 'center',
+      },
+      {
+        id: 'your-hand',
+        title: 'Your Cards',
+        message: 'Your hand is at the bottom. Drag cards to rearrange them - just like holding real cards!',
+        target: '.hand-bottom',
+        position: 'top',
+      },
+      {
+        id: 'bidding',
+        title: 'Place Your Bid',
+        message: 'When bidding starts, predict how many tricks you\'ll win (0-13). Use the quick bid buttons or slider.',
+        target: '#bidding-ui-container',
+        position: 'top',
+      },
+      {
+        id: 'playing',
+        title: 'Play Cards',
+        message: 'When it\'s your turn, click a highlighted card to play it. You must follow suit if possible!',
+        target: '.hand-bottom',
+        position: 'top',
+      },
+      {
+        id: 'target-score',
+        title: 'Target Score',
+        message: 'First player to reach 51 points wins. You can change this in Settings.',
+        target: '#game-screen header .game-title',
+        position: 'bottom',
+      },
+      {
+        id: 'ready',
+        title: 'You\'re Ready!',
+        message: 'Tap "Local Game" to start your first match. Good luck!',
+        target: '#btn-local-game',
+        position: 'center',
+      },
+    ];
   }
 
-  let currentStep = 0;
+  /**
+   * Check if tour should be shown
+   */
+  shouldShow() {
+    return !localStorage.getItem('callbreak_tour_completed');
+  }
 
-  const createOverlay = () => {
-    const overlay = document.createElement('div');
-    overlay.id = 'tour-overlay';
-    overlay.style.position = 'fixed';
-    overlay.style.top = '0';
-    overlay.style.left = '0';
-    overlay.style.width = '100%';
-    overlay.style.height = '100%';
-    overlay.style.backgroundColor = 'rgba(0,0,0,0.8)';
-    overlay.style.display = 'flex';
-    overlay.style.alignItems = 'center';
-    overlay.style.justifyContent = 'center';
-    overlay.style.zIndex = 9999;
-    overlay.style.color = 'white';
-    overlay.style.fontSize = '1.5rem';
-    overlay.style.textAlign = 'center';
-    document.body.appendChild(overlay);
+  /**
+   * Start the tour
+   */
+  start() {
+    if (this.isActive) return;
+    this.currentStep = 0;
+    this.isActive = true;
+    this._createOverlay();
+    this._showStep(0);
+  }
 
-    const content = document.createElement('div');
-    content.style.backgroundColor = 'white';
-    content.style.padding = '2rem';
-    content.style.borderRadius = '8px';
-    content.style.maxWidth = '400px';
-    content.style.marginTop = '2rem';
-    content.style.color = 'black';
-    content.innerHTML = `
-      <h3>${TourSteps[currentStep].title}</h3>
-      <p>${TourSteps[currentStep].content}</p>
-      <div style="margin-top: 1rem; display: flex; gap: 1rem;">
-        <button id="tour-next" style="padding: 0.5rem 1rem; background: #007bff; color: white; border: none; border-radius: 4px;">Next</button>
-        <button id="tour-skip" style="padding: 0.5rem 1rem; background: #6c757d; color: white; border: none; border-radius: 4px;">Skip</button>
+  /**
+   * Skip the tour entirely
+   */
+  skip() {
+    this._complete();
+  }
+
+  /**
+   * Go to next step
+   */
+  next() {
+    if (this.currentStep < this.steps.length - 1) {
+      this.currentStep++;
+      this._showStep(this.currentStep);
+    } else {
+      this._complete();
+    }
+  }
+
+  /**
+   * Go to previous step
+   */
+  prev() {
+    if (this.currentStep > 0) {
+      this.currentStep--;
+      this._showStep(this.currentStep);
+    }
+  }
+
+  /**
+   * Create the tour overlay and elements
+   */
+  _createOverlay() {
+    // Main overlay
+    this.overlay = document.createElement('div');
+    this.overlay.id = 'tour-overlay';
+    this.overlay.className = 'tour-overlay';
+    this.overlay.setAttribute('role', 'dialog');
+    this.overlay.setAttribute('aria-modal', 'true');
+    this.overlay.setAttribute('aria-labelledby', 'tour-title');
+
+    // Spotlight ring (highlight target element)
+    this.spotlight = document.createElement('div');
+    this.spotlight.className = 'tour-spotlight';
+    this.overlay.appendChild(this.spotlight);
+
+    // Content panel
+    this.contentEl = document.createElement('div');
+    this.contentEl.className = 'tour-content';
+    this.contentEl.innerHTML = `
+      <div class="tour-header">
+        <h3 id="tour-title" class="tour-title"></h3>
+        <button class="tour-close" aria-label="Skip tour">✕</button>
+      </div>
+      <div class="tour-body">
+        <p class="tour-message"></p>
+        <div class="tour-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${this.steps.length}" aria-valuenow="1">
+          <div class="tour-progress-bar"></div>
+        </div>
+        <div class="tour-step-indicator" aria-live="polite">
+          <span class="tour-current-step">1</span> / ${this.steps.length}
+        </div>
+      </div>
+      <div class="tour-footer">
+        <button class="btn btn-secondary tour-btn-prev" disabled>Previous</button>
+        <button class="btn btn-primary tour-btn-next">Next</button>
+        <button class="btn btn-ghost tour-btn-skip">Skip Tour</button>
       </div>
     `;
-    overlay.appendChild(content);
 
-    document.getElementById('tour-next').onclick = () => {
-      currentStep++;
-      if (currentStep < TourSteps.length) {
-        content.innerHTML = `
-          <h3>${TourSteps[currentStep].title}</h3>
-          <p>${TourSteps[currentStep].content}</p>
-          <div style="margin-top: 1rem; display: flex; gap: 1rem;">
-            <button id="tour-next" style="padding: 0.5rem 1rem; background: #007bff; color: white; border: none; border-radius: 4px;">Next</button>
-            <button id="tour-skip" style="padding: 0.5rem 1rem; background: #6c757d; color: white; border: none; border-radius: 4px;">Skip</button>
-          </div>
+    this.overlay.appendChild(this.contentEl);
+    document.body.appendChild(this.overlay);
+
+    // Bind events
+    this.contentEl.querySelector('.tour-btn-next').addEventListener('click', () => this.next());
+    this.contentEl.querySelector('.tour-btn-prev').addEventListener('click', () => this.prev());
+    this.contentEl.querySelector('.tour-btn-skip').addEventListener('click', () => this.skip());
+    this.contentEl.querySelector('.tour-close').addEventListener('click', () => this.skip());
+
+    // Keyboard navigation
+    this._keydownHandler = (e) => {
+      if (!this.isActive) return;
+      if (e.key === 'Escape') this.skip();
+      else if (e.key === 'ArrowRight' || e.key === 'Enter') this.next();
+      else if (e.key === 'ArrowLeft') this.prev();
+    };
+    document.addEventListener('keydown', this._keydownHandler);
+
+    // Trigger entrance animation
+    requestAnimationFrame(() => {
+      this.overlay.classList.add('active');
+    });
+  }
+
+  /**
+   * Show a specific step
+   */
+  _showStep(index) {
+    const step = this.steps[index];
+    const titleEl = this.contentEl.querySelector('.tour-title');
+    const messageEl = this.contentEl.querySelector('.tour-message');
+    const progressBar = this.contentEl.querySelector('.tour-progress-bar');
+    const stepIndicator = this.contentEl.querySelector('.tour-current-step');
+    const prevBtn = this.contentEl.querySelector('.tour-btn-prev');
+    const nextBtn = this.contentEl.querySelector('.tour-btn-next');
+
+    // Update content
+    titleEl.textContent = step.title;
+    messageEl.textContent = step.message;
+    stepIndicator.textContent = index + 1;
+    progressBar.style.width = `${((index + 1) / this.steps.length) * 100}%`;
+
+    // Update button states
+    prevBtn.disabled = index === 0;
+    if (index === this.steps.length - 1) {
+      nextBtn.textContent = 'Get Started';
+    } else {
+      nextBtn.textContent = 'Next';
+    }
+
+    // Position spotlight and content
+    this._positionForStep(step);
+  }
+
+  /**
+   * Position spotlight and content for a step
+   */
+  _positionForStep(step) {
+    // Reset spotlight
+    this.spotlight.style.cssText = '';
+    this.spotlight.classList.remove('visible');
+
+    if (step.target) {
+      const targetEl = document.querySelector(step.target);
+      if (targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const padding = 12;
+
+        this.spotlight.style.cssText = `
+          left: ${rect.left - padding}px;
+          top: ${rect.top - padding}px;
+          width: ${rect.width + padding * 2}px;
+          height: ${rect.height + padding * 2}px;
+          border-radius: ${step.position === 'center' ? '50%' : '12px'};
         `;
-      } else {
-        overlay.remove();
-        localStorage.setItem('tourCompleted', 'true');
-        toast.success('Tutorial completed!');
+        this.spotlight.classList.add('visible');
       }
-    };
+    }
 
-    document.getElementById('tour-skip').onclick = () => {
-      overlay.remove();
-      localStorage.setItem('tourCompleted', 'true');
-    };
-  };
+    // Position content panel relative to viewport
+    const contentRect = this.contentEl.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
 
-  createOverlay();
-};
+    // Position content panel - default to bottom center
+    this.contentEl.style.cssText = `
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      max-width: calc(100vw - 48px);
+      width: 360px;
+    `;
+
+    // Adjust position based on target
+    if (step.target) {
+      const targetEl = document.querySelector(step.target);
+      if (targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+
+        if (step.position === 'top' && rect.top > contentRect.height + 40) {
+          // Place above target
+          this.contentEl.style.cssText = `
+            position: fixed;
+            left: ${Math.max(24, Math.min(rect.left, viewportWidth - 384))}px;
+            bottom: auto;
+            top: ${rect.top - contentRect.height - 24}px;
+            transform: none;
+            max-width: calc(100vw - 48px);
+            width: 360px;
+          `;
+        } else if (step.position === 'bottom' && rect.bottom + contentRect.height + 40 < viewportHeight) {
+          // Place below target
+          this.contentEl.style.cssText = `
+            position: fixed;
+            left: ${Math.max(24, Math.min(rect.left, viewportWidth - 384))}px;
+            bottom: auto;
+            top: ${rect.bottom + 24}px;
+            transform: none;
+            max-width: calc(100vw - 48px);
+            width: 360px;
+          `;
+        } else if (step.position === 'center') {
+          // Center on screen
+          this.contentEl.style.cssText = `
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            max-width: calc(100vw - 48px);
+            width: 360px;
+          `;
+        }
+      }
+    }
+
+    // Ensure content stays within viewport on mobile
+    this._clampContentToViewport();
+  }
+
+  _clampContentToViewport() {
+    const rect = this.contentEl.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    // Horizontal clamp
+    if (rect.left < 12) {
+      this.contentEl.style.left = '12px';
+      this.contentEl.style.transform = 'none';
+    }
+    if (rect.right > viewportWidth - 12) {
+      this.contentEl.style.left = `${viewportWidth - rect.width - 12}px`;
+      this.contentEl.style.transform = 'none';
+    }
+
+    // Vertical clamp
+    if (rect.top < 12) {
+      this.contentEl.style.top = '12px';
+      this.contentEl.style.bottom = 'auto';
+    }
+    if (rect.bottom > viewportHeight - 12) {
+      this.contentEl.style.bottom = '12px';
+      this.contentEl.style.top = 'auto';
+    }
+  }
+
+  /**
+   * Complete the tour
+   */
+  _complete() {
+    this.isActive = false;
+    localStorage.setItem('callbreak_tour_completed', 'true');
+
+    // Animate out
+    this.overlay.classList.remove('active');
+    setTimeout(() => {
+      if (this.overlay && this.overlay.parentNode) {
+        this.overlay.remove();
+      }
+      document.removeEventListener('keydown', this._keydownHandler);
+    }, 300);
+  }
+
+  /**
+   * Reset tour (for testing)
+   */
+  static reset() {
+    localStorage.removeItem('callbreak_tour_completed');
+  }
+
+  /**
+   * Clean up
+   */
+  destroy() {
+    if (this.overlay && this.overlay.parentNode) {
+      this.overlay.remove();
+    }
+    document.removeEventListener('keydown', this._keydownHandler);
+    this.isActive = false;
+  }
+}
+
+export default Tour;

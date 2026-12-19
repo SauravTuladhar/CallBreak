@@ -23,7 +23,7 @@ export class CardRenderer {
    * @returns {HTMLElement}
    */
   createCardElement(card, options = {}) {
-    const { faceUp = true, selectable = false, draggable = false, data = {} } = options;
+    const { faceUp = true, selectable = false, draggable = false, data = {}, onClick, onDragStart } = options;
 
     const el = document.createElement('div');
     el.className = `card ${faceUp ? 'face-up' : 'face-down'} ${this.cardBackClass}`;
@@ -56,13 +56,25 @@ export class CardRenderer {
 
     if (selectable) {
       el.classList.add('selectable');
-      el.addEventListener('click', () => this._onCardClick(el));
-      el.addEventListener('mousedown', (e) => this._onDragStart(e, el));
+      if (onClick) {
+        el.addEventListener('click', () => onClick(el, card));
+      } else {
+        el.addEventListener('click', () => this._onCardClick(el));
+      }
+      if (onDragStart) {
+        el.addEventListener('mousedown', (e) => onDragStart(e, el, card));
+      } else {
+        el.addEventListener('mousedown', (e) => this._onDragStart(e, el));
+      }
     }
 
     if (draggable) {
       el.draggable = true;
-      el.addEventListener('dragstart', (e) => this._onDragStart(e, el));
+      if (onDragStart) {
+        el.addEventListener('dragstart', (e) => onDragStart(e, el, card));
+      } else {
+        el.addEventListener('dragstart', (e) => this._onDragStart(e, el));
+      }
       el.addEventListener('dragend', (e) => this._onDragEnd(e, el));
     }
 

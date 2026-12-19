@@ -10,6 +10,7 @@ import { SettingsPanel } from './ui/SettingsPanel.js';
 import { Scoreboard } from './ui/Scoreboard.js';
 import { RulesModal } from './ui/RulesModal.js';
 import { ChatUI } from './ui/ChatUI.js';
+import { Tour } from './ui/Tour.js';
 import { AIPlayer, createAI } from './core/AI.js';
 import { Storage } from './utils/Storage.js';
 import { soundManager } from './utils/SoundManager.js';
@@ -55,6 +56,9 @@ class CallbreakApp {
     this._createUI();
     console.log('CallbreakApp: _createUI() done');
 
+    // Initialize tour
+    this.tour = new Tour(this);
+
     // Bind global events
     this._bindGlobalEvents();
     console.log('CallbreakApp: _bindGlobalEvents() done');
@@ -67,6 +71,12 @@ class CallbreakApp {
     const savedState = Storage.loadGameState();
     if (savedState) {
       this._showResumePrompt(savedState);
+    }
+
+    // Show tour on first load (if not completed)
+    if (this.tour.shouldShow()) {
+      // Small delay to ensure UI is fully rendered
+      setTimeout(() => this.tour.start(), 500);
     }
   }
 
@@ -156,7 +166,6 @@ class CallbreakApp {
 
     // Settings Events
     this.settingsPanel.on('settingsChanged', (settings) => this._onSettingsChanged(settings));
-    this.settingsPanel.on('cardBackChanged', (cardBack) => this._onCardBackChanged(cardBack));
     this.settingsPanel.on('statsReset', () => this._refreshStats());
 
     // Online Lobby (placeholder)
@@ -220,6 +229,11 @@ class CallbreakApp {
     // Start game
     this._showPage('game-screen');
     this.gameState.startNewGame();
+
+    // Show tour on first local game if not completed
+    if (this.tour && this.tour.shouldShow()) {
+      this.tour.start();
+    }
 
     // Start AI turn handler
     this._startAITurnHandler();
@@ -410,61 +424,7 @@ class CallbreakApp {
     this._timeouts.clear();
   }
 
-  _showTour() {
-    const steps = [
-      { title: 'Welcome to Callbreak!', message: 'Tap to start your first game.' },
-      { title: 'Drag Cards', message: 'Drag cards to arrange your hand.' },
-      { title: 'Set Target', message: 'Click the target area to set your goal.' },
-      { title: 'Start Playing', message: 'Tap the start button to begin.' },
-    ];
-    let current = 0;
-    const overlay = document.createElement('div');
-    overlay.id = 'tour-overlay';
-    overlay.style.position = 'fixed';
-    overlay.style.top = '0';
-    overlay.style.left = '0';
-    overlay.style.width = '100%';
-    overlay.style.height = '100%';
-    overlay.style.backgroundColor = 'rgba(0,0,0,0.8)';
-    overlay.style.display = 'flex';
-    overlay.style.alignItems = 'center';
-    overlay.style.justifyContent = 'center';
-    overlay.style.zIndex = 9999;
-    overlay.style.color = 'white';
-    overlay.style.fontSize = '1.5rem';
-    overlay.style.textAlign = 'center';
-    document.body.appendChild(overlay);
-
-    const content = document.createElement('div');
-    content.style.backgroundColor = 'white';
-    content.style.padding = '2rem';
-    content.style.borderRadius = '8px';
-    content.style.maxWidth = '400px';
-    content.style.marginTop = '2rem';
-    content.innerHTML = `<h3>${steps[current].title}</h3><p>${steps[current].message}</p>`;
-    overlay.appendChild(content);
-
-    const btnNext = document.createElement('button');
-    btnNext.textContent = 'Next';
-    btnNext.style.marginTop = '1rem';
-    btnNext.style.padding = '0.5rem 1rem';
-    btnNext.style.backgroundColor = '#007bff';
-    btnNext.style.color = 'white';
-    btnNext.style.border = 'none';
-    btnNext.style.borderRadius = '4px';
-    btnNext.onclick = () => {
-      current++;
-      if (current < steps.length) {
-        content.innerHTML = `<h3>${steps[current].title}</h3><p>${steps[current].message}</p>`;
-      } else {
-        overlay.remove();
-        localStorage.setItem('tourCompleted', 'true');
-      }
-    };
-    overlay.appendChild(btnNext);
-    document.body.appendChild(overlay);
-  }
-
+  
   _showResumePrompt(savedState) {
     const resume = confirm('Resumable game found. Continue?');
     if (resume) {

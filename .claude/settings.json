@@ -17,7 +17,14 @@
       "Start the development server",
       "Start server",
       "Start dev server",
-      "Check serve log"
+      "Check serve log",
+      "Start HTTP server for testing",
+      "Start simple HTTP server",
+      "Start Vite dev server",
+      "Check npx availability",
+      "Start HTTP server and test",
+      "Write a file to the local filesystem.",
+      "Test module imports"
     ]
   }
 }
