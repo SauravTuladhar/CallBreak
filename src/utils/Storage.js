@@ -24,7 +24,10 @@ export class Storage {
       soundVolume: 0.5,
       autoPlay: false,
       showHints: true,
-      theme: 'auto'
+      theme: 'auto',
+      reduceMotion: false,
+      cardSize: 'medium',
+      playerName: ''
     };
   }
 
@@ -80,6 +83,13 @@ export class Storage {
 
   static clearGameState() {
     localStorage.removeItem(STORAGE_KEYS.GAME_STATE);
+  }
+
+  static resetStatistics() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.STATISTICS, JSON.stringify(Storage.getDefaultStatistics()));
+      return true;
+    } catch (e) { console.error('Reset statistics failed:', e); return false; }
   }
 }
 
