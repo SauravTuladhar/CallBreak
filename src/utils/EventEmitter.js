@@ -10,6 +10,14 @@ class EventEmitter {
     this.listeners.get(event).add(handler);
   }
 
+  once(event, handler) {
+    const onceHandler = (...args) => {
+      this.off(event, onceHandler);
+      handler(...args);
+    };
+    this.on(event, onceHandler);
+  }
+
   off(event, handler) {
     if (this.listeners.has(event)) {
       const handlers = this.listeners.get(event);
